@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Boss Timer Admin</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #1a1d27;
+      --card-hover: #212533;
+      --border: #2c3142;
+      --text: #e6e9f2;
+      --muted: #8b93a7;
+      --primary: #3b82f6;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --success: #10b981;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px; }
+
+    .container { max-width: 1100px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header p { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    input[type="text"], input[type="datetime-local"], input[type="number"] {
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    input:focus { border-color: var(--primary); }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.05s;
+    }
+    button:hover { opacity: 0.9; }
+    button:active { transform: scale(0.98); }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-warning { background: var(--warning); color: #111; }
+    .btn-success { background: var(--success); color: #111; }
+    .btn-ghost { background: #262b3b; color: var(--text); border: 1px solid var(--border); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card.is-up { border-color: var(--success); }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .boss-name { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.3px; }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #262b3b;
+      color: var(--muted);
+    }
+    .badge.up { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      color: var(--muted);
+    }
+    .info-row span.val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .countdown { color: var(--warning); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .countdown.up { color: var(--success); }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 400px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal h2 { font-size: 1.15rem; }
+    .field { display: flex; flex-direction: column; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1f2937;
+      border: 1px solid var(--success);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      display: none;
+      z-index: 200;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Boss Timer Admin</h1>
+        <p>Quản lý giờ boss chết • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet</p>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
+        <button class="btn-ghost" onclick="fetchFromSheet()">Tải lại Sheet</button>
+        <button class="btn-primary" onclick="openAddModal()">+ Thêm Boss</button>
+      </div>
+    </header>
+
+    <div class="grid" id="bossGrid"></div>
+  </div>
+
+  <!-- Modal nhập ngày giờ boss die -->
+  <div class="modal-backdrop" id="dieModal">
+    <div class="modal">
+      <h2 id="dieModalTitle">Cập nhật giờ Boss Die</h2>
+      <div class="field">
+        <label for="dieDateTime">Chọn Ngày / Tháng / Năm - Giờ / Phút:</label>
+        <input type="datetime-local" id="dieDateTime" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-ghost" onclick="closeDieModal()">Hủy</button>
+        <button class="btn-success" onclick="saveDieTime()">Lưu lại</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal thêm boss mới -->
+  <div class="modal-backdrop" id="addModal">
+    <div class="modal">
+      <h2>Thêm Boss Mới</h2>
+      <div class="field">
+        <label>Tên Boss:</label>
+        <input type="text" id="newBossName" placeholder="VD: ORFEN" />
+      </div>
+      <div class="field">
+        <label>Khoảng thời gian xuất hiện (giờ):</label>
+        <input type="number" id="newBossCooldown" step="0.5" min="0.5" value="8" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn-ghost" onclick="closeAddModal()">Hủy</button>
+        <button class="btn-primary" onclick="addBoss()">Thêm</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = "boss_timer_admin_v1";
+    // Dán URL Web App của Google Apps Script vào đây:
+    const SHEET_API_URL = "DAN_URL_WEB_APP_CUA_BAN_VAO_DAY";
+
+    // Dữ liệu mặc định (dùng tạm khi chưa cấu hình hoặc mất mạng)
+    const defaultBosses = [
+      { id: 1, name: "KELSUS", cooldownHours: 8, lastDie: null },
+      { id: 2, name: "FELIS", cooldownHours: 6, lastDie: null },
+      { id: 3, name: "SAVAN", cooldownHours: 12, lastDie: null },
+      { id: 4, name: "HYSILOME", cooldownHours: 8, lastDie: null },
+      { id: 5, name: "FLINT", cooldownHours: 6, lastDie: null },
+      { id: 6, name: "RANDOR", cooldownHours: 8, lastDie: null },
+      { id: 7, name: "GAHARETH", cooldownHours: 8, lastDie: null },
+      { id: 8, name: "SARKA", cooldownHours: 6, lastDie: null },
+      { id: 9, name: "PHOENIX", cooldownHours: 12, lastDie: null },
+      { id: 10, name: "TALAKIN", cooldownHours: 6, lastDie: null },
+      { id: 11, name: "MEDUSA", cooldownHours: 8, lastDie: null },
+      { id: 12, name: "BEHEMOTH", cooldownHours: 12, lastDie: null },
+      { id: 13, name: "TIMITRIS", cooldownHours: 8, lastDie: null },
+      { id: 14, name: "ENKURA", cooldownHours: 6, lastDie: null },
+      { id: 15, name: "PAN NAROD", cooldownHours: 6, lastDie: null },
+      { id: 16, name: "CHERTUBA", cooldownHours: 6, lastDie: null },
+      { id: 17, name: "PAN DRA'EED", cooldownHours: 6, lastDie: null },
+      { id: 18, name: "TEMPEST", cooldownHours: 8, lastDie: null }
+    ];
+
+    let bosses = loadBosses();
+    let selectedBossId = null;
+
+    function loadBosses() {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : defaultBosses;
+    }
+
+    function saveBosses() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bosses));
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2500);
+    }
+
+    function formatDateTime(ts) {
+      if (!ts) return "Chưa có dữ liệu";
+      const d = new Date(ts);
+      const pad = n => String(n).padStart(2, "0");
+      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function toInputValue(ts) {
+      const d = ts ? new Date(ts) : new Date();
+      const pad = n => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function formatCountdown(ms) {
+      if (ms <= 0) return "BOSS UP!";
+      const totalSec = Math.floor(ms / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = n => String(n).padStart(2, "0");
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    // Tải dữ liệu từ Google Sheet
+    async function fetchFromSheet() {
+      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) {
+        showToast("Chưa gắn URL Web App của Google Sheet.");
+        return;
+      }
+      try {
+        const res = await fetch(SHEET_API_URL);
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          bosses = data;
+          saveBosses();
+          render();
+          showToast("Đã đồng bộ dữ liệu từ Google Sheet!");
+        }
+      } catch (err) {
+        showToast("Lỗi tải Sheet, đang dùng dữ liệu tạm.");
+      }
+    }
+
+    // Gửi mốc thời gian mới lên Google Sheet
+    async function syncBossToSheet(boss) {
+      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
+      try {
+        await fetch(SHEET_API_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            name: boss.name,
+            lastDie: boss.lastDie
+          })
+        });
+        showToast(`Đã gửi cập nhật ${boss.name} lên Sheet!`);
+      } catch (err) {
+        showToast(`Lỗi đồng bộ ${boss.name}: ${err.message}`);
+      }
+    }
+
+    // Nút NOT SPAWN: cộng thêm chu kỳ xuất hiện vào time die trước đó
+    function handleNotSpawn(id) {
+      const boss = bosses.find(b => b.id === id);
+      if (!boss) return;
+
+      if (!boss.lastDie) {
+        showToast(`${boss.name} chưa có time die trước đó. Hãy nhập giờ trước!`);
+        openDieModal(id);
+        return;
+      }
+
+      boss.lastDie = boss.lastDie + boss.cooldownHours * 3600 * 1000;
+      saveBosses();
+      render();
+      syncBossToSheet(boss);
+    }
+
+    // Mở modal nhập ngày giờ tháng năm boss die
+    function openDieModal(id) {
+      const boss = bosses.find(b => b.id === id);
+      if (!boss) return;
+      selectedBossId = id;
+      document.getElementById("dieModalTitle").textContent = `Nhập giờ Die: ${boss.name}`;
+      document.getElementById("dieDateTime").value = toInputValue(boss.lastDie || Date.now());
+      document.getElementById("dieModal").classList.add("open");
+    }
+
+    function closeDieModal() {
+      document.getElementById("dieModal").classList.remove("open");
+      selectedBossId = null;
+    }
+
+    function saveDieTime() {
+      const val = document.getElementById("dieDateTime").value;
+      if (!val) return;
+      const boss = bosses.find(b => b.id === selectedBossId);
+      if (!boss) return;
+
+      boss.lastDie = new Date(val).getTime();
+      saveBosses();
+      render();
+      closeDieModal();
+      syncBossToSheet(boss);
+    }
+
+    // Modal thêm boss mới
+    function openAddModal() {
+      document.getElementById("newBossName").value = "";
+      document.getElementById("newBossCooldown").value = "8";
+      document.getElementById("addModal").classList.add("open");
+    }
+
+    function closeAddModal() {
+      document.getElementById("addModal").classList.remove("open");
+    }
+
+    function addBoss() {
+      const name = document.getElementById("newBossName").value.trim().toUpperCase();
+      const cooldownHours = parseFloat(document.getElementById("newBossCooldown").value);
+      if (!name || isNaN(cooldownHours) || cooldownHours <= 0) return;
+
+      bosses.push({
+        id: Date.now(),
+        name,
+        cooldownHours,
+        lastDie: null
+      });
+      saveBosses();
+      render();
+      closeAddModal();
+      showToast(`Đã thêm boss ${name}`);
+    }
+
+    function render() {
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      const now = Date.now();
+      const grid = document.getElementById("bossGrid");
+
+      const filtered = bosses
+        .filter(b => b.name.toLowerCase().includes(query))
+        .sort((a, b) => {
+          const nextA = a.lastDie ? a.lastDie + a.cooldownHours * 3600000 : Infinity;
+          const nextB = b.lastDie ? b.lastDie + b.cooldownHours * 3600000 : Infinity;
+          return nextA - nextB;
+        });
+
+      grid.innerHTML = filtered.map(b => {
+        const nextSpawn = b.lastDie ? b.lastDie + b.cooldownHours * 3600000 : null;
+        const remain = nextSpawn ? nextSpawn - now : null;
+        const isUp = remain !== null && remain <= 0;
+
+        return `
+          <div class="card ${isUp ? "is-up" : ""}">
+            <div class="card-header">
+              <div class="boss-name">${b.name}</div>
+              <span class="badge ${isUp ? "up" : ""}">Chu kỳ ${b.cooldownHours}h</span>
+            </div>
+
+            <div class="info-row">
+              <span>Die gần nhất:</span>
+              <span class="val">${formatDateTime(b.lastDie)}</span>
+            </div>
+            <div class="info-row">
+              <span>Spawn tiếp theo:</span>
+              <span class="val">${formatDateTime(nextSpawn)}</span>
+            </div>
+            <div class="info-row">
+              <span>Đếm ngược:</span>
+              <span class="countdown ${isUp ? "up" : ""}">
+                ${remain === null ? "--:--:--" : formatCountdown(remain)}
+              </span>
+            </div>
+
+            <div class="actions">
+              <button class="btn-warning" onclick="handleNotSpawn(${b.id})">NOT SPAWN</button>
+              <button class="btn-primary" onclick="openDieModal(${b.id})">Nhập giờ Die</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    document.getElementById("searchInput").addEventListener("input", render);
+    render();
+    fetchFromSheet();
+    setInterval(render, 1000);
+  </script>
+</body>
+</html>
