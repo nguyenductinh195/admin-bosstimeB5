@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Boss Timer Admin</title>
+  <title>Boss Timer Admin - List</title>
   <style>
     :root {
       --bg: #0f1117;
       --card: #1a1d27;
-      --card-hover: #212533;
+      --row-hover: #212533;
       --border: #2c3142;
       --text: #e6e9f2;
       --muted: #8b93a7;
@@ -21,7 +21,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; }
 
-    .container { max-width: 1100px; margin: 0 auto; }
+    .container { max-width: 1200px; margin: 0 auto; }
 
     header {
       display: flex;
@@ -58,11 +58,12 @@
     button {
       border: none;
       border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
+      padding: 7px 11px;
+      font-size: 0.82rem;
       font-weight: 600;
       cursor: pointer;
       transition: opacity 0.15s, transform 0.05s;
+      white-space: nowrap;
     }
     button:hover { opacity: 0.9; }
     button:active { transform: scale(0.98); }
@@ -89,58 +90,74 @@
     .spawn-alert-bar.show { display: flex; }
     .spawn-alert-bar strong { color: var(--success); }
 
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-      gap: 14px;
-    }
-
-    .card {
+    /* List / Table Layout */
+    .list-wrap {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
+      overflow-x: auto;
     }
 
-    .card.is-up {
-      border-color: var(--success);
-      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35), 0 6px 20px rgba(16, 185, 129, 0.12);
+    .boss-list {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
     }
 
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+    .boss-list thead th {
+      text-align: left;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      background: #141720;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
     }
 
-    .boss-name { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.3px; }
+    .boss-list tbody tr {
+      border-bottom: 1px solid rgba(44, 49, 66, 0.65);
+      transition: background 0.12s;
+    }
+    .boss-list tbody tr:last-child { border-bottom: none; }
+    .boss-list tbody tr:hover { background: var(--row-hover); }
+
+    .boss-list tbody tr.is-up {
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .boss-list tbody tr.is-up td:first-child {
+      box-shadow: inset 3px 0 0 var(--success);
+    }
+
+    .boss-list td {
+      padding: 11px 14px;
+      font-size: 0.88rem;
+      vertical-align: middle;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .boss-name { font-weight: 700; font-size: 0.96rem; letter-spacing: 0.25px; }
+
     .badge {
-      font-size: 0.72rem;
+      display: inline-block;
+      font-size: 0.75rem;
       font-weight: 700;
-      padding: 3px 8px;
+      padding: 3px 9px;
       border-radius: 999px;
       background: #262b3b;
       color: var(--muted);
     }
 
-    .info-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.86rem;
-      color: var(--muted);
-    }
-    .info-row span.val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .countdown { color: var(--warning); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .muted-val { color: var(--muted); }
+    .countdown { color: var(--warning); font-weight: 700; }
     .countdown.up { color: var(--success); }
 
-    .actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 4px;
+    .row-actions {
+      display: flex;
+      gap: 6px;
+      justify-content: flex-end;
     }
 
     /* Modal */
@@ -193,7 +210,7 @@
     <header>
       <div>
         <h1>Boss Timer Admin</h1>
-        <p>Quản lý giờ boss chết • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet</p>
+        <p>Danh sách theo thứ tự spawn • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet</p>
       </div>
       <div class="toolbar">
         <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
@@ -208,7 +225,21 @@
       <button class="btn-ghost" onclick="dismissAlertBar()">Ẩn</button>
     </div>
 
-    <div class="grid" id="bossGrid"></div>
+    <div class="list-wrap">
+      <table class="boss-list">
+        <thead>
+          <tr>
+            <th>Boss</th>
+            <th>Chu kỳ</th>
+            <th>Die gần nhất</th>
+            <th>Spawn tiếp theo</th>
+            <th>Đếm ngược</th>
+            <th style="text-align:right;">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody id="bossListBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <!-- Modal nhập ngày giờ boss die -->
@@ -249,20 +280,11 @@
 
   <script>
     const STORAGE_KEY = "boss_timer_admin_v1";
-    const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbwMdV5iuzckc0A2kycUIv_YGZiECHnRM6wNwTbfWo2jC4r6mmnPW-mMhjw0otsxeCkmYQ/exec";
+    const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
-    // Chế độ áp dụng bảng chuẩn:
-    // - "missing_or_zero": chỉ đè khi Sheet thiếu/<=0, trừ các boss trong FORCE_OVERRIDE_NAMES
-    // - "always": luôn dùng bảng chuẩn cho mọi boss có trong bảng
     const COOLDOWN_MODE = "always";
+    const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "MALRUK"]);
 
-    // Các boss bắt buộc ép theo bảng chuẩn dù Sheet có trả giá trị khác
-    const FORCE_OVERRIDE_NAMES = new Set([
-      "LAHA",
-      "MALRUK"
-    ]);
-
-    // Bảng chu kỳ chuẩn toàn bộ boss (đơn vị: giờ)
     const BOSS_COOLDOWN_TABLE = {
       "LAHA": 33,
       "KELSUS": 6,
@@ -354,16 +376,12 @@
 
     function parseCooldownHours(val) {
       if (val === null || val === undefined || val === "") return 0;
-
-      if (typeof val === "number") {
-        return Number.isFinite(val) && val > 0 ? val : 0;
-      }
+      if (typeof val === "number") return Number.isFinite(val) && val > 0 ? val : 0;
 
       if (typeof val === "string") {
         const trimmed = val.trim();
         if (!trimmed) return 0;
 
-        // Hỗ trợ định dạng HH:MM hoặc HH:MM:SS (kể cả >= 24h)
         const timeMatch = trimmed.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
         if (timeMatch) {
           const h = Number(timeMatch[1]) || 0;
@@ -372,11 +390,9 @@
           return h + m / 60 + s / 3600;
         }
 
-        const cleaned = trimmed.replace(/h$/i, "").replace(",", ".");
-        const num = Number(cleaned);
+        const num = Number(trimmed.replace(/h$/i, "").replace(",", "."));
         return Number.isFinite(num) && num > 0 ? num : 0;
       }
-
       return 0;
     }
 
@@ -398,18 +414,9 @@
       const hasTableEntry = Object.prototype.hasOwnProperty.call(BOSS_COOLDOWN_TABLE, key);
       const tableCd = hasTableEntry ? parseCooldownHours(BOSS_COOLDOWN_TABLE[key]) : 0;
 
-      if (FORCE_OVERRIDE_NAMES.has(key) && hasTableEntry) {
-        return tableCd;
-      }
-
-      if (COOLDOWN_MODE === "always" && hasTableEntry) {
-        return tableCd;
-      }
-
-      if (parsedSheetCd > 0) {
-        return parsedSheetCd;
-      }
-
+      if (FORCE_OVERRIDE_NAMES.has(key) && hasTableEntry) return tableCd;
+      if (COOLDOWN_MODE === "always" && hasTableEntry) return tableCd;
+      if (parsedSheetCd > 0) return parsedSheetCd;
       return tableCd;
     }
 
@@ -419,8 +426,7 @@
 
     function formatCooldownLabel(boss) {
       const cd = getEffectiveCooldown(boss);
-      const rounded = Number(cd.toFixed(2));
-      return `${rounded}h`;
+      return `${Number(cd.toFixed(2))}h`;
     }
 
     function pickLastDie(b) {
@@ -440,16 +446,16 @@
       if (typeof ts === "number") return Number.isFinite(ts) ? ts : null;
 
       const str = String(ts).trim();
-      // Hỗ trợ định dạng dd/MM/yyyy HH:mm(:ss) từ Google Sheet VN
       const vnMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
       if (vnMatch) {
-        const day = Number(vnMatch[1]);
-        const month = Number(vnMatch[2]) - 1;
-        const year = Number(vnMatch[3]);
-        const hour = Number(vnMatch[4] || 0);
-        const min = Number(vnMatch[5] || 0);
-        const sec = Number(vnMatch[6] || 0);
-        const d = new Date(year, month, day, hour, min, sec);
+        const d = new Date(
+          Number(vnMatch[3]),
+          Number(vnMatch[2]) - 1,
+          Number(vnMatch[1]),
+          Number(vnMatch[4] || 0),
+          Number(vnMatch[5] || 0),
+          Number(vnMatch[6] || 0)
+        );
         return Number.isFinite(d.getTime()) ? d.getTime() : null;
       }
 
@@ -460,7 +466,6 @@
     function normalizeBoss(b, idx) {
       const name = normalizeBossName(b.name);
       const cooldownHours = resolveStandardCooldown(name, pickRawCooldown(b));
-
       return {
         id: b.id ?? idx + 1,
         name,
@@ -560,16 +565,13 @@
     }
 
     function mergeSheetBosses(incomingList, existingList) {
-      const existingByName = new Map(
-        existingList.map(b => [normalizeBossName(b.name), b])
-      );
+      const existingByName = new Map(existingList.map(b => [normalizeBossName(b.name), b]));
       const seen = new Set();
 
       const merged = incomingList.map((raw, idx) => {
         const norm = normalizeBoss(raw, idx);
         const prev = existingByName.get(norm.name);
         seen.add(norm.name);
-
         return {
           ...norm,
           id: prev?.id ?? norm.id,
@@ -577,12 +579,9 @@
         };
       });
 
-      // Giữ lại các boss đã có ở local (VD: boss mới thêm) nếu Sheet chưa có
       existingList.forEach(prev => {
         const key = normalizeBossName(prev.name);
-        if (!seen.has(key)) {
-          merged.push(normalizeBoss(prev));
-        }
+        if (!seen.has(key)) merged.push(normalizeBoss(prev));
       });
 
       return merged;
@@ -690,12 +689,7 @@
       if (!name || cooldownHours <= 0) return;
 
       BOSS_COOLDOWN_TABLE[name] = cooldownHours;
-      bosses.push({
-        id: Date.now(),
-        name,
-        cooldownHours,
-        lastDie: null
-      });
+      bosses.push({ id: Date.now(), name, cooldownHours, lastDie: null });
       saveBosses();
       render();
       closeAddModal();
@@ -705,7 +699,7 @@
     function render() {
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       const now = Date.now();
-      const grid = document.getElementById("bossGrid");
+      const tbody = document.getElementById("bossListBody");
       const alertBar = document.getElementById("spawnAlertBar");
       const alertText = document.getElementById("spawnAlertText");
 
@@ -741,54 +735,41 @@
         .sort((a, b) => {
           const nextA = getNextSpawn(a);
           const nextB = getNextSpawn(b);
-
           if (nextA === null && nextB === null) return 0;
           if (nextA === null) return 1;
           if (nextB === null) return -1;
 
           const isUpA = nextA <= now;
           const isUpB = nextB <= now;
-
-          // Đẩy boss đã qua thời gian spawn lên trên cùng
           if (isUpA && !isUpB) return -1;
           if (!isUpA && isUpB) return 1;
-
           return nextA - nextB;
         });
 
-      grid.innerHTML = filtered.map(b => {
+      tbody.innerHTML = filtered.map(b => {
         const nextSpawn = getNextSpawn(b);
         const remain = nextSpawn !== null ? nextSpawn - now : null;
         const isUp = remain !== null && remain <= 0;
         const displayName = normalizeBossName(b.name);
 
         return `
-          <div class="card ${isUp ? "is-up" : ""}">
-            <div class="card-header">
-              <div class="boss-name">${displayName}</div>
-              <span class="badge">Chu kỳ ${formatCooldownLabel(b)}</span>
-            </div>
-
-            <div class="info-row">
-              <span>Die gần nhất:</span>
-              <span class="val">${formatDateTime(b.lastDie)}</span>
-            </div>
-            <div class="info-row">
-              <span>Spawn tiếp theo:</span>
-              <span class="val">${formatDateTime(nextSpawn)}</span>
-            </div>
-            <div class="info-row">
-              <span>Đếm ngược:</span>
+          <tr class="${isUp ? "is-up" : ""}">
+            <td><span class="boss-name">${displayName}</span></td>
+            <td><span class="badge">${formatCooldownLabel(b)}</span></td>
+            <td class="${b.lastDie ? "" : "muted-val"}">${formatDateTime(b.lastDie)}</td>
+            <td class="${nextSpawn ? "" : "muted-val"}">${formatDateTime(nextSpawn)}</td>
+            <td>
               <span class="countdown ${isUp ? "up" : ""}">
                 ${remain === null ? "--:--:--" : formatCountdown(remain)}
               </span>
-            </div>
-
-            <div class="actions">
-              <button class="btn-warning" onclick="handleNotSpawn(${b.id})">NOT SPAWN</button>
-              <button class="btn-primary" onclick="openDieModal(${b.id})">Nhập giờ Die</button>
-            </div>
-          </div>
+            </td>
+            <td>
+              <div class="row-actions">
+                <button class="btn-warning" onclick="handleNotSpawn(${b.id})">NOT SPAWN</button>
+                <button class="btn-primary" onclick="openDieModal(${b.id})">Nhập giờ Die</button>
+              </div>
+            </td>
+          </tr>
         `;
       }).join("");
     }
