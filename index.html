@@ -125,11 +125,6 @@
       background: #262b3b;
       color: var(--muted);
     }
-    .badge.spawned {
-      background: var(--success);
-      color: #0b1116;
-      font-weight: 800;
-    }
 
     .info-row {
       display: flex;
@@ -284,9 +279,40 @@
     let previousSpawnedIds = new Set();
     let hasInitializedSpawnState = false;
 
+    function parseCooldownHours(val) {
+      if (typeof val === "number") {
+        return Number.isFinite(val) && val > 0 ? val : 0;
+      }
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        // Hỗ trợ dạng "HH:MM" hoặc "HH:MM:SS" nếu Sheet trả chuỗi giờ
+        const timeMatch = trimmed.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+        if (timeMatch) {
+          const h = Number(timeMatch[1]) || 0;
+          const m = Number(timeMatch[2]) || 0;
+          const s = Number(timeMatch[3]) || 0;
+          return h + m / 60 + s / 3600;
+        }
+        const num = Number(trimmed.replace(",", "."));
+        return Number.isFinite(num) && num > 0 ? num : 0;
+      }
+      return 0;
+    }
+
+    function normalizeBoss(b, idx) {
+      return {
+        ...b,
+        id: b.id ?? idx + 1,
+        name: String(b.name || "").trim(),
+        cooldownHours: parseCooldownHours(b.cooldownHours ?? b.cooldown ?? b.respawnHours),
+        lastDie: b.lastDie ? Number(b.lastDie) : null
+      };
+    }
+
     function loadBosses() {
       const saved = localStorage.getItem(STORAGE_KEY);
-      return saved ? JSON.parse(saved) : defaultBosses;
+      const raw = saved ? JSON.parse(saved) : defaultBosses;
+      return Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses;
     }
 
     function saveBosses() {
@@ -354,9 +380,16 @@
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     }
 
+    function formatCooldownLabel(cd) {
+      const hours = parseCooldownHours(cd);
+      const clean = Number(hours.toFixed(2));
+      return `${clean}h`;
+    }
+
     function getNextSpawn(boss) {
-      if (!boss.lastDie || !boss.cooldownHours || boss.cooldownHours <= 0) return null;
-      return boss.lastDie + boss.cooldownHours * 3600000;
+      const cd = parseCooldownHours(boss.cooldownHours);
+      if (!boss.lastDie || cd <= 0) return null;
+      return boss.lastDie + cd * 3600000;
     }
 
     function getSpawnedBosses(now) {
@@ -375,7 +408,7 @@
         const res = await fetch(SHEET_API_URL);
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
-          bosses = data;
+          bosses = data.map(normalizeBoss);
           saveBosses();
           hasInitializedSpawnState = false;
           render();
@@ -408,13 +441,14 @@
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
 
-      if (!boss.lastDie) {
-        showToast(`${boss.name} chưa có time die trước đó. Hãy nhập giờ trước!`);
+      const cd = parseCooldownHours(boss.cooldownHours);
+      if (!boss.lastDie || cd <= 0) {
+        showToast(`${boss.name} chưa có time die hoặc chu kỳ hợp lệ.`);
         openDieModal(id);
         return;
       }
 
-      boss.lastDie = boss.lastDie + boss.cooldownHours * 3600 * 1000;
+      boss.lastDie = boss.lastDie + cd * 3600 * 1000;
       saveBosses();
       render();
       syncBossToSheet(boss);
@@ -459,8 +493,8 @@
 
     function addBoss() {
       const name = document.getElementById("newBossName").value.trim().toUpperCase();
-      const cooldownHours = parseFloat(document.getElementById("newBossCooldown").value);
-      if (!name || isNaN(cooldownHours) || cooldownHours <= 0) return;
+      const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
+      if (!name || cooldownHours <= 0) return;
 
       bosses.push({
         id: Date.now(),
@@ -523,7 +557,6 @@
           if (isUpA && !isUpB) return -1;
           if (!isUpA && isUpB) return 1;
 
-          // Cả 2 cùng nhóm: ưu tiên thời gian spawn tăng dần
           return nextA - nextB;
         });
 
@@ -536,9 +569,7 @@
           <div class="card ${isUp ? "is-up" : ""}">
             <div class="card-header">
               <div class="boss-name">${b.name}</div>
-              <span class="badge ${isUp ? "spawned" : ""}">
-                ${isUp ? "ĐÃ SPAWN" : `Chu kỳ ${b.cooldownHours}h`}
-              </span>
+              <span class="badge">Chu kỳ ${formatCooldownLabel(b.cooldownHours)}</span>
             </div>
 
             <div class="info-row">
