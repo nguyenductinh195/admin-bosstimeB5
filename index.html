@@ -197,7 +197,7 @@
       </div>
       <div class="toolbar">
         <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
-        <button class="btn-ghost" id="soundToggleBtn" onclick="toggleSound()">Âm thanh: BẬT</button>
+        <button class="btn-ghost" id="soundToggleBtn" onclick="toggleSound()">Âm thanh: TẮT</button>
         <button class="btn-ghost" onclick="fetchFromSheet()">Tải lại Sheet</button>
         <button class="btn-primary" onclick="openAddModal()">+ Thêm Boss</button>
       </div>
@@ -249,43 +249,121 @@
 
   <script>
     const STORAGE_KEY = "boss_timer_admin_v1";
-    const SHEET_API_URL = "https://script.google.com/macros/s/AKfycby8vJs5lRKqHDiNh6afzT4JLHwMJDzf5QazfDtmysgfMKCJGuz6_34wyZFvLJNrA9pL3Q/exec";
+    const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
-    const defaultBosses = [
-      { id: 1, name: "KELSUS", cooldownHours: 8, lastDie: null },
-      { id: 2, name: "FELIS", cooldownHours: 6, lastDie: null },
-      { id: 3, name: "SAVAN", cooldownHours: 12, lastDie: null },
-      { id: 4, name: "HYSILOME", cooldownHours: 8, lastDie: null },
-      { id: 5, name: "FLINT", cooldownHours: 6, lastDie: null },
-      { id: 6, name: "RANDOR", cooldownHours: 8, lastDie: null },
-      { id: 7, name: "GAHARETH", cooldownHours: 8, lastDie: null },
-      { id: 8, name: "SARKA", cooldownHours: 6, lastDie: null },
-      { id: 9, name: "PHOENIX", cooldownHours: 12, lastDie: null },
-      { id: 10, name: "TALAKIN", cooldownHours: 6, lastDie: null },
-      { id: 11, name: "MEDUSA", cooldownHours: 8, lastDie: null },
-      { id: 12, name: "BEHEMOTH", cooldownHours: 12, lastDie: null },
-      { id: 13, name: "TIMITRIS", cooldownHours: 8, lastDie: null },
-      { id: 14, name: "ENKURA", cooldownHours: 6, lastDie: null },
-      { id: 15, name: "PAN NAROD", cooldownHours: 6, lastDie: null },
-      { id: 16, name: "CHERTUBA", cooldownHours: 6, lastDie: null },
-      { id: 17, name: "PAN DRA'EED", cooldownHours: 6, lastDie: null },
-      { id: 18, name: "TEMPEST", cooldownHours: 8, lastDie: null }
-    ];
+    // Chế độ áp dụng bảng chuẩn:
+    // - "missing_or_zero": chỉ đè khi Sheet thiếu/<=0, trừ các boss trong FORCE_OVERRIDE_NAMES
+    // - "always": luôn dùng bảng chuẩn cho mọi boss có trong bảng
+    const COOLDOWN_MODE = "always";
+
+    // Các boss bắt buộc ép theo bảng chuẩn dù Sheet có trả giá trị khác
+    const FORCE_OVERRIDE_NAMES = new Set([
+      "LAHA",
+      "MALRUK"
+    ]);
+
+    // Bảng chu kỳ chuẩn toàn bộ boss (đơn vị: giờ)
+    const BOSS_COOLDOWN_TABLE = {
+      "LAHA": 33,
+      "KELSUS": 6,
+      "FELIS": 2,
+      "SAVAN": 12,
+      "HYSILOME": 6,
+      "FLINT": 8,
+      "RANDOR": 8,
+      "GAHARETH": 6,
+      "SARKA": 7,
+      "TALAKIN": 7,
+      "MEDUSA": 7,
+      "BEHEMOTH": 6,
+      "TIMITRIS": 5,
+      "ENKURA": 3.5,
+      "PAN NAROD": 3,
+      "CHERTUBA": 3,
+      "PAN DRA'EED": 8,
+      "TEMPEST": 3.5,
+      "QUEEN ANT": 6,
+      "BREKA": 4,
+      "MATURA": 4,
+      "STONEGEIST": 4,
+      "LEPIRO": 5,
+      "BASILA": 2.5,
+      "COROON": 10,
+      "TALKIN": 5,
+      "CABRIO": 12,
+      "BLACK LILY": 12,
+      "MIRROR": 12,
+      "MUTATED CRUMA": 8,
+      "BALBO": 8,
+      "ANDRAS": 12,
+      "TROMBA": 4.5,
+      "SAMUEL": 12,
+      "GLAKI": 8,
+      "TIMINIEL": 8,
+      "KATAN": 8,
+      "SELU": 7.5,
+      "CONTAMINATED CRUMA": 8,
+      "CORE 7": 12,
+      "DRAGON BEAST": 12,
+      "MALRUK": 7,
+
+      // Nhóm đang 0h trên Sheet - điền số giờ thực tế nếu muốn tự đếm ngược
+      "PHOENIX": 0,
+      "TOI": 0,
+      "CLAN CATA": 0,
+      "BOSS HARNACH": 0,
+      "D B INVASION": 0,
+      "ORFEN INVASION": 0,
+      "VEORA WIND": 0,
+      "ISLE OF AWAKENING": 0,
+      "RIFT (KHE NỨT)": 0,
+      "BOSS CLAN": 0,
+      "THE QUEEN'S ( KHE NỨT )": 0,
+      "HARP": 0,
+      "THANATOS": 0,
+      "OLKUTH": 0,
+      "ORFEN": 0
+    };
+
+    const BOSS_NAME_ALIASES = {
+      "CORE  7": "CORE 7",
+      "THE QUEEN'S ( KHE NỨT )": "THE QUEEN'S ( KHE NỨT )"
+    };
+
+    const defaultBosses = Object.entries(BOSS_COOLDOWN_TABLE).map(([name, cooldownHours], idx) => ({
+      id: idx + 1,
+      name,
+      cooldownHours,
+      lastDie: null
+    }));
 
     let bosses = loadBosses();
     let selectedBossId = null;
-    let soundEnabled = true;
+    let soundEnabled = false;
     let alertDismissedKey = "";
     let previousSpawnedIds = new Set();
     let hasInitializedSpawnState = false;
 
+    function normalizeBossName(name) {
+      const collapsed = String(name || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
+      return BOSS_NAME_ALIASES[collapsed] || collapsed;
+    }
+
     function parseCooldownHours(val) {
+      if (val === null || val === undefined || val === "") return 0;
+
       if (typeof val === "number") {
         return Number.isFinite(val) && val > 0 ? val : 0;
       }
+
       if (typeof val === "string") {
         const trimmed = val.trim();
-        // Hỗ trợ dạng "HH:MM" hoặc "HH:MM:SS" nếu Sheet trả chuỗi giờ
+        if (!trimmed) return 0;
+
+        // Hỗ trợ định dạng HH:MM hoặc HH:MM:SS (kể cả >= 24h)
         const timeMatch = trimmed.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
         if (timeMatch) {
           const h = Number(timeMatch[1]) || 0;
@@ -293,26 +371,85 @@
           const s = Number(timeMatch[3]) || 0;
           return h + m / 60 + s / 3600;
         }
-        const num = Number(trimmed.replace(",", "."));
+
+        const cleaned = trimmed.replace(/h$/i, "").replace(",", ".");
+        const num = Number(cleaned);
         return Number.isFinite(num) && num > 0 ? num : 0;
       }
+
       return 0;
     }
 
+    function pickRawCooldown(b) {
+      return (
+        b?.cooldownHours ??
+        b?.cooldown ??
+        b?.cooldown_hours ??
+        b?.respawnHours ??
+        b?.respawn_hours ??
+        b?.cycle ??
+        0
+      );
+    }
+
+    function resolveStandardCooldown(name, rawCooldown) {
+      const key = normalizeBossName(name);
+      const parsedSheetCd = parseCooldownHours(rawCooldown);
+      const hasTableEntry = Object.prototype.hasOwnProperty.call(BOSS_COOLDOWN_TABLE, key);
+      const tableCd = hasTableEntry ? parseCooldownHours(BOSS_COOLDOWN_TABLE[key]) : 0;
+
+      if (FORCE_OVERRIDE_NAMES.has(key) && hasTableEntry) {
+        return tableCd;
+      }
+
+      if (COOLDOWN_MODE === "always" && hasTableEntry) {
+        return tableCd;
+      }
+
+      if (parsedSheetCd > 0) {
+        return parsedSheetCd;
+      }
+
+      return tableCd;
+    }
+
+    function getEffectiveCooldown(boss) {
+      return resolveStandardCooldown(boss.name, pickRawCooldown(boss));
+    }
+
+    function formatCooldownLabel(boss) {
+      const cd = getEffectiveCooldown(boss);
+      const rounded = Number(cd.toFixed(2));
+      return `${rounded}h`;
+    }
+
+    function parseTimestamp(ts) {
+      if (!ts) return null;
+      if (typeof ts === "number") return Number.isFinite(ts) ? ts : null;
+      const parsed = Date.parse(ts);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
     function normalizeBoss(b, idx) {
+      const name = normalizeBossName(b.name);
+      const cooldownHours = resolveStandardCooldown(name, pickRawCooldown(b));
+
       return {
-        ...b,
         id: b.id ?? idx + 1,
-        name: String(b.name || "").trim(),
-        cooldownHours: parseCooldownHours(b.cooldownHours ?? b.cooldown ?? b.respawnHours),
-        lastDie: b.lastDie ? Number(b.lastDie) : null
+        name,
+        cooldownHours,
+        lastDie: parseTimestamp(b.lastDie ?? b.last_die)
       };
     }
 
     function loadBosses() {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      const raw = saved ? JSON.parse(saved) : defaultBosses;
-      return Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses;
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        const raw = saved ? JSON.parse(saved) : defaultBosses;
+        return Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses.map(normalizeBoss);
+      } catch (_) {
+        return defaultBosses.map(normalizeBoss);
+      }
     }
 
     function saveBosses() {
@@ -321,6 +458,7 @@
 
     function showToast(msg) {
       const t = document.getElementById("toast");
+      if (!t) return;
       t.textContent = msg;
       t.classList.add("show");
       clearTimeout(showToast._timer);
@@ -329,7 +467,8 @@
 
     function toggleSound() {
       soundEnabled = !soundEnabled;
-      document.getElementById("soundToggleBtn").textContent = `Âm thanh: ${soundEnabled ? "BẬT" : "TẮT"}`;
+      const btn = document.getElementById("soundToggleBtn");
+      if (btn) btn.textContent = `Âm thanh: ${soundEnabled ? "BẬT" : "TẮT"}`;
       if (soundEnabled) playBeep();
     }
 
@@ -351,10 +490,23 @@
       } catch (_) {}
     }
 
+    function getNextSpawn(boss) {
+      const cd = getEffectiveCooldown(boss);
+      if (!boss.lastDie || cd <= 0) return null;
+      return boss.lastDie + cd * 3600000;
+    }
+
+    function getSpawnedBosses(now) {
+      return bosses.filter(b => {
+        const nextSpawn = getNextSpawn(b);
+        return nextSpawn !== null && nextSpawn <= now;
+      });
+    }
+
     function dismissAlertBar() {
-      const currentIds = getSpawnedBosses(Date.now()).map(b => b.id).sort().join(",");
-      alertDismissedKey = currentIds;
-      document.getElementById("spawnAlertBar").classList.remove("show");
+      alertDismissedKey = getSpawnedBosses(Date.now()).map(b => b.id).sort().join(",");
+      const bar = document.getElementById("spawnAlertBar");
+      if (bar) bar.classList.remove("show");
     }
 
     function formatDateTime(ts) {
@@ -380,42 +532,24 @@
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     }
 
-    function formatCooldownLabel(cd) {
-      const hours = parseCooldownHours(cd);
-      const clean = Number(hours.toFixed(2));
-      return `${clean}h`;
-    }
-
-    function getNextSpawn(boss) {
-      const cd = parseCooldownHours(boss.cooldownHours);
-      if (!boss.lastDie || cd <= 0) return null;
-      return boss.lastDie + cd * 3600000;
-    }
-
-    function getSpawnedBosses(now) {
-      return bosses.filter(b => {
-        const nextSpawn = getNextSpawn(b);
-        return nextSpawn !== null && nextSpawn <= now;
-      });
-    }
-
     async function fetchFromSheet() {
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) {
         showToast("Chưa gắn URL Web App của Google Sheet.");
         return;
       }
       try {
-        const res = await fetch(SHEET_API_URL);
+        const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           bosses = data.map(normalizeBoss);
           saveBosses();
           hasInitializedSpawnState = false;
           render();
-          showToast("Đã đồng bộ dữ liệu từ Google Sheet!");
+          showToast("Đã đồng bộ & chuẩn hóa dữ liệu từ Google Sheet!");
         }
       } catch (err) {
-        showToast("Lỗi tải Sheet, đang dùng dữ liệu tạm.");
+        console.error("Lỗi tải Sheet:", err);
+        showToast("Lỗi tải Sheet (CORS/mạng), đang dùng dữ liệu tạm.");
       }
     }
 
@@ -428,7 +562,8 @@
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
             name: boss.name,
-            lastDie: boss.lastDie
+            lastDie: boss.lastDie,
+            cooldownHours: getEffectiveCooldown(boss)
           })
         });
         showToast(`Đã gửi cập nhật ${boss.name} lên Sheet!`);
@@ -441,13 +576,14 @@
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
 
-      const cd = parseCooldownHours(boss.cooldownHours);
+      const cd = getEffectiveCooldown(boss);
       if (!boss.lastDie || cd <= 0) {
         showToast(`${boss.name} chưa có time die hoặc chu kỳ hợp lệ.`);
         openDieModal(id);
         return;
       }
 
+      boss.cooldownHours = cd;
       boss.lastDie = boss.lastDie + cd * 3600 * 1000;
       saveBosses();
       render();
@@ -475,6 +611,7 @@
       if (!boss) return;
 
       boss.lastDie = new Date(val).getTime();
+      boss.cooldownHours = getEffectiveCooldown(boss);
       saveBosses();
       render();
       closeDieModal();
@@ -492,10 +629,11 @@
     }
 
     function addBoss() {
-      const name = document.getElementById("newBossName").value.trim().toUpperCase();
+      const name = normalizeBossName(document.getElementById("newBossName").value);
       const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
       if (!name || cooldownHours <= 0) return;
 
+      BOSS_COOLDOWN_TABLE[name] = cooldownHours;
       bosses.push({
         id: Date.now(),
         name,
@@ -532,16 +670,18 @@
       }
       previousSpawnedIds = currentSpawnedIds;
 
-      if (spawnedBosses.length > 0 && spawnedKey !== alertDismissedKey) {
-        const names = spawnedBosses.map(b => b.name).join(", ");
-        alertText.innerHTML = `<strong>ĐÃ SPAWN (${spawnedBosses.length} boss):</strong> ${names}`;
-        alertBar.classList.add("show");
-      } else {
-        alertBar.classList.remove("show");
+      if (alertBar && alertText) {
+        if (spawnedBosses.length > 0 && spawnedKey !== alertDismissedKey) {
+          const names = spawnedBosses.map(b => b.name).join(", ");
+          alertText.innerHTML = `<strong>ĐÃ SPAWN (${spawnedBosses.length} boss):</strong> ${names}`;
+          alertBar.classList.add("show");
+        } else {
+          alertBar.classList.remove("show");
+        }
       }
 
       const filtered = bosses
-        .filter(b => b.name.toLowerCase().includes(query))
+        .filter(b => normalizeBossName(b.name).toLowerCase().includes(query))
         .sort((a, b) => {
           const nextA = getNextSpawn(a);
           const nextB = getNextSpawn(b);
@@ -564,12 +704,13 @@
         const nextSpawn = getNextSpawn(b);
         const remain = nextSpawn !== null ? nextSpawn - now : null;
         const isUp = remain !== null && remain <= 0;
+        const displayName = normalizeBossName(b.name);
 
         return `
           <div class="card ${isUp ? "is-up" : ""}">
             <div class="card-header">
-              <div class="boss-name">${b.name}</div>
-              <span class="badge">Chu kỳ ${formatCooldownLabel(b.cooldownHours)}</span>
+              <div class="boss-name">${displayName}</div>
+              <span class="badge">Chu kỳ ${formatCooldownLabel(b)}</span>
             </div>
 
             <div class="info-row">
