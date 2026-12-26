@@ -512,7 +512,7 @@
     }
 
     async function fetchFromSheet() {
-      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
+      if (!SHEET_API_URL || SHEET_API_URL.includes(https://docs.google.com/spreadsheets/d/1pU50dNySYjtI2jMCjIZf57PrR-aCWY-ToDfe6b9V3Ls/edit?gid=0#gid=0)) return;
       try {
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
@@ -528,7 +528,7 @@
     }
 
     async function syncBossToSheet(boss) {
-      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
+      if (!SHEET_API_URL || SHEET_API_URL.includes(https://docs.google.com/spreadsheets/d/1pU50dNySYjtI2jMCjIZf57PrR-aCWY-ToDfe6b9V3Ls/edit?gid=0#gid=0)) return;
       try {
         await fetch(SHEET_API_URL, {
           method: "POST",
