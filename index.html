@@ -423,10 +423,37 @@
       return `${rounded}h`;
     }
 
+    function pickLastDie(b) {
+      return (
+        b?.lastDie ??
+        b?.last_die ??
+        b?.dieTime ??
+        b?.die_time ??
+        b?.dieAt ??
+        b?.lastDieTime ??
+        null
+      );
+    }
+
     function parseTimestamp(ts) {
-      if (!ts) return null;
+      if (ts === null || ts === undefined || ts === "") return null;
       if (typeof ts === "number") return Number.isFinite(ts) ? ts : null;
-      const parsed = Date.parse(ts);
+
+      const str = String(ts).trim();
+      // Hỗ trợ định dạng dd/MM/yyyy HH:mm(:ss) từ Google Sheet VN
+      const vnMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+      if (vnMatch) {
+        const day = Number(vnMatch[1]);
+        const month = Number(vnMatch[2]) - 1;
+        const year = Number(vnMatch[3]);
+        const hour = Number(vnMatch[4] || 0);
+        const min = Number(vnMatch[5] || 0);
+        const sec = Number(vnMatch[6] || 0);
+        const d = new Date(year, month, day, hour, min, sec);
+        return Number.isFinite(d.getTime()) ? d.getTime() : null;
+      }
+
+      const parsed = Date.parse(str);
       return Number.isFinite(parsed) ? parsed : null;
     }
 
@@ -438,7 +465,7 @@
         id: b.id ?? idx + 1,
         name,
         cooldownHours,
-        lastDie: parseTimestamp(b.lastDie ?? b.last_die)
+        lastDie: parseTimestamp(pickLastDie(b))
       };
     }
 
@@ -532,6 +559,35 @@
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     }
 
+    function mergeSheetBosses(incomingList, existingList) {
+      const existingByName = new Map(
+        existingList.map(b => [normalizeBossName(b.name), b])
+      );
+      const seen = new Set();
+
+      const merged = incomingList.map((raw, idx) => {
+        const norm = normalizeBoss(raw, idx);
+        const prev = existingByName.get(norm.name);
+        seen.add(norm.name);
+
+        return {
+          ...norm,
+          id: prev?.id ?? norm.id,
+          lastDie: norm.lastDie ?? prev?.lastDie ?? null
+        };
+      });
+
+      // Giữ lại các boss đã có ở local (VD: boss mới thêm) nếu Sheet chưa có
+      existingList.forEach(prev => {
+        const key = normalizeBossName(prev.name);
+        if (!seen.has(key)) {
+          merged.push(normalizeBoss(prev));
+        }
+      });
+
+      return merged;
+    }
+
     async function fetchFromSheet() {
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) {
         showToast("Chưa gắn URL Web App của Google Sheet.");
@@ -541,7 +597,7 @@
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
-          bosses = data.map(normalizeBoss);
+          bosses = mergeSheetBosses(data, bosses);
           saveBosses();
           hasInitializedSpawnState = false;
           render();
