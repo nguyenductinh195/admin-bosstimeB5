@@ -29,7 +29,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
       padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
     }
@@ -72,6 +72,23 @@
     .btn-success { background: var(--success); color: #111; }
     .btn-ghost { background: #262b3b; color: var(--text); border: 1px solid var(--border); }
 
+    .spawn-alert-bar {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid var(--success);
+      color: var(--text);
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+    .spawn-alert-bar.show { display: flex; }
+    .spawn-alert-bar strong { color: var(--success); }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
@@ -88,7 +105,10 @@
       gap: 12px;
     }
 
-    .card.is-up { border-color: var(--success); }
+    .card.is-up {
+      border-color: var(--success);
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.35), 0 6px 20px rgba(16, 185, 129, 0.12);
+    }
 
     .card-header {
       display: flex;
@@ -105,7 +125,11 @@
       background: #262b3b;
       color: var(--muted);
     }
-    .badge.up { background: rgba(16, 185, 129, 0.2); color: var(--success); }
+    .badge.spawned {
+      background: var(--success);
+      color: #0b1116;
+      font-weight: 800;
+    }
 
     .info-row {
       display: flex;
@@ -164,6 +188,7 @@
       font-size: 0.88rem;
       display: none;
       z-index: 200;
+      max-width: 360px;
     }
     .toast.show { display: block; }
   </style>
@@ -177,10 +202,16 @@
       </div>
       <div class="toolbar">
         <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
+        <button class="btn-ghost" id="soundToggleBtn" onclick="toggleSound()">Âm thanh: BẬT</button>
         <button class="btn-ghost" onclick="fetchFromSheet()">Tải lại Sheet</button>
         <button class="btn-primary" onclick="openAddModal()">+ Thêm Boss</button>
       </div>
     </header>
+
+    <div class="spawn-alert-bar" id="spawnAlertBar">
+      <div id="spawnAlertText"></div>
+      <button class="btn-ghost" onclick="dismissAlertBar()">Ẩn</button>
+    </div>
 
     <div class="grid" id="bossGrid"></div>
   </div>
@@ -223,10 +254,8 @@
 
   <script>
     const STORAGE_KEY = "boss_timer_admin_v1";
-    // Dán URL Web App của Google Apps Script vào đây:
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
-    // Dữ liệu mặc định (dùng tạm khi chưa cấu hình hoặc mất mạng)
     const defaultBosses = [
       { id: 1, name: "KELSUS", cooldownHours: 8, lastDie: null },
       { id: 2, name: "FELIS", cooldownHours: 6, lastDie: null },
@@ -250,6 +279,10 @@
 
     let bosses = loadBosses();
     let selectedBossId = null;
+    let soundEnabled = true;
+    let alertDismissedKey = "";
+    let previousSpawnedIds = new Set();
+    let hasInitializedSpawnState = false;
 
     function loadBosses() {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -264,7 +297,38 @@
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.classList.add("show");
-      setTimeout(() => t.classList.remove("show"), 2500);
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.remove("show"), 3200);
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById("soundToggleBtn").textContent = `Âm thanh: ${soundEnabled ? "BẬT" : "TẮT"}`;
+      if (soundEnabled) playBeep();
+    }
+
+    function playBeep() {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+      } catch (_) {}
+    }
+
+    function dismissAlertBar() {
+      const currentIds = getSpawnedBosses(Date.now()).map(b => b.id).sort().join(",");
+      alertDismissedKey = currentIds;
+      document.getElementById("spawnAlertBar").classList.remove("show");
     }
 
     function formatDateTime(ts) {
@@ -281,7 +345,7 @@
     }
 
     function formatCountdown(ms) {
-      if (ms <= 0) return "BOSS UP!";
+      if (ms <= 0) return "ĐÃ SPAWN!";
       const totalSec = Math.floor(ms / 1000);
       const h = Math.floor(totalSec / 3600);
       const m = Math.floor((totalSec % 3600) / 60);
@@ -290,7 +354,18 @@
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     }
 
-    // Tải dữ liệu từ Google Sheet
+    function getNextSpawn(boss) {
+      if (!boss.lastDie || !boss.cooldownHours || boss.cooldownHours <= 0) return null;
+      return boss.lastDie + boss.cooldownHours * 3600000;
+    }
+
+    function getSpawnedBosses(now) {
+      return bosses.filter(b => {
+        const nextSpawn = getNextSpawn(b);
+        return nextSpawn !== null && nextSpawn <= now;
+      });
+    }
+
     async function fetchFromSheet() {
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) {
         showToast("Chưa gắn URL Web App của Google Sheet.");
@@ -302,6 +377,7 @@
         if (Array.isArray(data) && data.length > 0) {
           bosses = data;
           saveBosses();
+          hasInitializedSpawnState = false;
           render();
           showToast("Đã đồng bộ dữ liệu từ Google Sheet!");
         }
@@ -310,7 +386,6 @@
       }
     }
 
-    // Gửi mốc thời gian mới lên Google Sheet
     async function syncBossToSheet(boss) {
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
@@ -329,7 +404,6 @@
       }
     }
 
-    // Nút NOT SPAWN: cộng thêm chu kỳ xuất hiện vào time die trước đó
     function handleNotSpawn(id) {
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
@@ -346,7 +420,6 @@
       syncBossToSheet(boss);
     }
 
-    // Mở modal nhập ngày giờ tháng năm boss die
     function openDieModal(id) {
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
@@ -374,7 +447,6 @@
       syncBossToSheet(boss);
     }
 
-    // Modal thêm boss mới
     function openAddModal() {
       document.getElementById("newBossName").value = "";
       document.getElementById("newBossCooldown").value = "8";
@@ -406,25 +478,67 @@
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       const now = Date.now();
       const grid = document.getElementById("bossGrid");
+      const alertBar = document.getElementById("spawnAlertBar");
+      const alertText = document.getElementById("spawnAlertText");
+
+      const spawnedBosses = getSpawnedBosses(now);
+      const currentSpawnedIds = new Set(spawnedBosses.map(b => b.id));
+      const spawnedKey = spawnedBosses.map(b => b.id).sort().join(",");
+
+      if (hasInitializedSpawnState) {
+        const newlySpawned = spawnedBosses.filter(b => !previousSpawnedIds.has(b.id));
+        if (newlySpawned.length > 0) {
+          const names = newlySpawned.map(b => b.name).join(", ");
+          showToast(`BOSS ĐÃ SPAWN: ${names}`);
+          playBeep();
+          alertDismissedKey = "";
+        }
+      } else {
+        hasInitializedSpawnState = true;
+      }
+      previousSpawnedIds = currentSpawnedIds;
+
+      if (spawnedBosses.length > 0 && spawnedKey !== alertDismissedKey) {
+        const names = spawnedBosses.map(b => b.name).join(", ");
+        alertText.innerHTML = `<strong>ĐÃ SPAWN (${spawnedBosses.length} boss):</strong> ${names}`;
+        alertBar.classList.add("show");
+      } else {
+        alertBar.classList.remove("show");
+      }
 
       const filtered = bosses
         .filter(b => b.name.toLowerCase().includes(query))
         .sort((a, b) => {
-          const nextA = a.lastDie ? a.lastDie + a.cooldownHours * 3600000 : Infinity;
-          const nextB = b.lastDie ? b.lastDie + b.cooldownHours * 3600000 : Infinity;
+          const nextA = getNextSpawn(a);
+          const nextB = getNextSpawn(b);
+
+          if (nextA === null && nextB === null) return 0;
+          if (nextA === null) return 1;
+          if (nextB === null) return -1;
+
+          const isUpA = nextA <= now;
+          const isUpB = nextB <= now;
+
+          // Đẩy boss đã qua thời gian spawn lên trên cùng
+          if (isUpA && !isUpB) return -1;
+          if (!isUpA && isUpB) return 1;
+
+          // Cả 2 cùng nhóm: ưu tiên thời gian spawn tăng dần
           return nextA - nextB;
         });
 
       grid.innerHTML = filtered.map(b => {
-        const nextSpawn = b.lastDie ? b.lastDie + b.cooldownHours * 3600000 : null;
-        const remain = nextSpawn ? nextSpawn - now : null;
+        const nextSpawn = getNextSpawn(b);
+        const remain = nextSpawn !== null ? nextSpawn - now : null;
         const isUp = remain !== null && remain <= 0;
 
         return `
           <div class="card ${isUp ? "is-up" : ""}">
             <div class="card-header">
               <div class="boss-name">${b.name}</div>
-              <span class="badge ${isUp ? "up" : ""}">Chu kỳ ${b.cooldownHours}h</span>
+              <span class="badge ${isUp ? "spawned" : ""}">
+                ${isUp ? "ĐÃ SPAWN" : `Chu kỳ ${b.cooldownHours}h`}
+              </span>
             </div>
 
             <div class="info-row">
