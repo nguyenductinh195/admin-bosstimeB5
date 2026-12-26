@@ -288,8 +288,10 @@
 
   <script>
     const STORAGE_KEY = "boss_timer_admin_v9";
-    const AUTH_SESSION_KEY = "boss_timer_auth_v1";
-    // Sửa key trực tiếp tại đây
+    const KEY_VERSION = "1"; // Tăng số này (và ở Script Properties) mỗi lần đổi key
+    const AUTH_KEY_STORAGE = `boss_timer_key_v${KEY_VERSION}`;
+    const AUTH_VER_STORAGE = "boss_timer_key_version";
+    // Dự phòng khi Apps Script chưa bật verify phía server
     const ADMIN_LOGIN_KEY = "041295";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
@@ -354,9 +356,45 @@
     let hasSyncedSheet = false;
     let selectedBossId = null;
     let appStarted = false;
+    let tickTimer = null;
+    let pollTimer = null;
+
+    function getSessionKey() {
+      if (sessionStorage.getItem(AUTH_VER_STORAGE) !== KEY_VERSION) return "";
+      return sessionStorage.getItem(AUTH_KEY_STORAGE) || "";
+    }
 
     function isAuthenticated() {
-      return sessionStorage.getItem(AUTH_SESSION_KEY) === "1";
+      return Boolean(getSessionKey());
+    }
+
+    function stopTimers() {
+      if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
+    function startTimers() {
+      stopTimers();
+      if (!isAuthenticated() || document.hidden) return;
+
+      tickTimer = setInterval(() => {
+        if (isAuthenticated() && !document.hidden) render();
+      }, 1000);
+
+      pollTimer = setInterval(() => {
+        if (isAuthenticated() && !document.hidden) fetchFromSheet();
+      }, 30000);
+    }
+
+    function forceLogout(message = "Key đã thay đổi, vui lòng đăng nhập lại.") {
+      stopTimers();
+      sessionStorage.removeItem(AUTH_KEY_STORAGE);
+      sessionStorage.removeItem(AUTH_VER_STORAGE);
+      closeDieModal();
+      closeAddModal();
+      const err = document.getElementById("loginError");
+      if (err) err.textContent = message;
+      applyAuthState();
     }
 
     function applyAuthState() {
@@ -370,9 +408,11 @@
 
       if (authed) {
         startAppOnce();
+        startTimers();
         render();
-      } else if (input) {
-        setTimeout(() => input.focus(), 30);
+      } else {
+        stopTimers();
+        if (input) setTimeout(() => input.focus(), 30);
       }
     }
 
@@ -382,7 +422,9 @@
       const err = document.getElementById("loginError");
       const rawKey = (input?.value || "").trim();
 
-      if (rawKey !== ADMIN_LOGIN_KEY) {
+      if (!rawKey) return;
+
+      if (ADMIN_LOGIN_KEY && rawKey !== ADMIN_LOGIN_KEY) {
         if (err) err.textContent = "Mã đăng nhập không đúng.";
         if (input) {
           input.select();
@@ -393,7 +435,8 @@
 
       if (err) err.textContent = "";
       if (input) input.value = "";
-      sessionStorage.setItem(AUTH_SESSION_KEY, "1");
+      sessionStorage.setItem(AUTH_KEY_STORAGE, rawKey);
+      sessionStorage.setItem(AUTH_VER_STORAGE, KEY_VERSION);
       applyAuthState();
     }
 
@@ -403,9 +446,6 @@
       bosses = loadBosses();
       render();
       fetchFromSheet();
-      setInterval(() => {
-        if (isAuthenticated()) render();
-      }, 1000);
     }
 
     function normalizeBossName(name) {
@@ -597,6 +637,12 @@
       try {
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
+
+        if (data?.keyVersion && String(data.keyVersion) !== KEY_VERSION) {
+          forceLogout("Key phiên bản cũ đã bị vô hiệu hóa.");
+          return;
+        }
+
         const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
         if (Array.isArray(list)) {
           bosses = syncBossesFromSheet(list, bosses);
@@ -613,17 +659,22 @@
       if (!isAuthenticated()) return;
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
-        await fetch(SHEET_API_URL, {
+        const res = await fetch(SHEET_API_URL, {
           method: "POST",
-          mode: "no-cors",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
+            key: getSessionKey(),
+            keyVersion: KEY_VERSION,
             name: boss.name,
             normalizedName: normalizeBossName(boss.name),
             lastDie: boss.lastDie,
             cooldownHours: getEffectiveCooldown(boss)
           })
         });
+        const result = await res.json().catch(() => null);
+        if (result?.code === "INVALID_KEY") {
+          forceLogout("Key đã bị đổi, không thể ghi lên Sheet.");
+        }
       } catch (err) {
         console.error("Lỗi đồng bộ Sheet:", err);
       }
@@ -780,6 +831,15 @@
     }
 
     document.getElementById("searchInput").addEventListener("input", render);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stopTimers();
+      } else if (isAuthenticated()) {
+        fetchFromSheet();
+        startTimers();
+        render();
+      }
+    });
     applyAuthState();
   </script>
 </body>
