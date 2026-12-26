@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Boss Timer Admin - List</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --bg: #0f1117;
@@ -208,10 +209,12 @@
     <header>
       <div>
         <h1>Boss Timer Admin</h1>
-        <p>Danh sách theo thứ tự spawn • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet</p>
+        <p>Danh sách theo thứ tự spawn • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet & Excel</p>
       </div>
       <div class="toolbar">
         <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
+        <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" style="display:none" onchange="handleExcelImport(event)" />
+        <button class="btn-ghost" onclick="document.getElementById('excelFileInput').click()">Import Excel</button>
         <button class="btn-ghost" id="soundToggleBtn" onclick="toggleSound()">Âm thanh: TẮT</button>
         <button class="btn-ghost" onclick="fetchFromSheet()">Tải lại Sheet</button>
         <button class="btn-primary" onclick="openAddModal()">+ Thêm Boss</button>
@@ -275,15 +278,14 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STORAGE_KEY = "boss_timer_admin_v2";
+    const STORAGE_KEY = "boss_timer_admin_v5";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
-    const COOLDOWN_MODE = "always";
-    const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "MALRUK", "HARP", "THANATOS", "OLKUTH", "ORFEN", "DRAGON BEAST"]);
+    const COOLDOWN_MODE = "missing_or_zero";
+    const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "HARP", "THANATOS", "OLKUTH", "ORFEN", "DRAGON BEAST"]);
 
-    // Danh sách boss loại bỏ khỏi list
     const EXCLUDED_BOSS_NAMES = new Set([
-      "PHOENIX",
+      "MALRUK",
       "TOI",
       "CLAN CATA",
       "BOSS HARNACH",
@@ -296,7 +298,6 @@
       "THE QUEEN'S ( KHE NỨT )"
     ]);
 
-    // Bảng chu kỳ chuẩn (đơn vị: giờ)
     const BOSS_COOLDOWN_TABLE = {
       "LAHA": 33,
       "HARP": 24,
@@ -325,7 +326,6 @@
       "SARKA": 7,
       "TALAKIN": 7,
       "MEDUSA": 7,
-      "MALRUK": 7,
       "KELSUS": 6,
       "HYSILOME": 6,
       "GAHARETH": 6,
@@ -343,7 +343,8 @@
       "PAN NAROD": 3,
       "CHERTUBA": 3,
       "BASILA": 2.5,
-      "FELIS": 2
+      "FELIS": 2,
+      "PHOENIX": 24
     };
 
     const BOSS_NAME_ALIASES = {
@@ -429,7 +430,7 @@
 
     function formatCooldownLabel(boss) {
       const cd = getEffectiveCooldown(boss);
-      return `${Number(cd.toFixed(2))}h`;
+      return cd > 0 ? `${Number(cd.toFixed(2))}h` : "0h";
     }
 
     function pickLastDie(b) {
@@ -446,6 +447,7 @@
 
     function parseTimestamp(ts) {
       if (ts === null || ts === undefined || ts === "") return null;
+      if (ts instanceof Date && !isNaN(ts.getTime())) return ts.getTime();
       if (typeof ts === "number") return Number.isFinite(ts) ? ts : null;
 
       const str = String(ts).trim();
@@ -466,9 +468,20 @@
       return Number.isFinite(parsed) ? parsed : null;
     }
 
+    function parseExcelDate(val) {
+      if (val === null || val === undefined || val === "") return null;
+      if (val instanceof Date && !isNaN(val.getTime())) return val.getTime();
+      if (typeof val === "number" && Number.isFinite(val) && val > 20000 && val < 80000) {
+        const utcMs = (val - 25569) * 86400 * 1000;
+        return Number.isFinite(utcMs) ? utcMs : null;
+      }
+      return parseTimestamp(val);
+    }
+
     function normalizeBoss(b, idx) {
       const name = normalizeBossName(b.name);
-      const cooldownHours = resolveStandardCooldown(name, pickRawCooldown(b));
+      const rawCd = pickRawCooldown(b);
+      const cooldownHours = resolveStandardCooldown(name, rawCd);
       return {
         id: b.id ?? idx + 1,
         name,
@@ -477,21 +490,39 @@
       };
     }
 
+    function ensureDefaultBossesPresent(list) {
+      const byName = new Map();
+      list.forEach((b, idx) => {
+        const norm = normalizeBoss(b, idx);
+        if (!norm.name || isExcludedBoss(norm.name)) return;
+        const prev = byName.get(norm.name);
+        if (!prev) {
+          byName.set(norm.name, norm);
+        } else {
+          byName.set(norm.name, {
+            ...prev,
+            cooldownHours: norm.cooldownHours || prev.cooldownHours,
+            lastDie: norm.lastDie ?? prev.lastDie
+          });
+        }
+      });
+
+      defaultBosses.forEach(def => {
+        if (!byName.has(def.name) && !isExcludedBoss(def.name)) {
+          byName.set(def.name, { ...def });
+        }
+      });
+
+      return Array.from(byName.values());
+    }
+
     function loadBosses() {
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         const raw = saved ? JSON.parse(saved) : defaultBosses;
-        const list = Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses.map(normalizeBoss);
-        const filtered = list.filter(b => !isExcludedBoss(b.name));
-
-        // Đảm bảo mọi boss trong BOSS_COOLDOWN_TABLE đều có mặt
-        const existingKeys = new Set(filtered.map(b => normalizeBossName(b.name)));
-        defaultBosses.forEach(def => {
-          if (!existingKeys.has(def.name)) filtered.push({ ...def });
-        });
-        return filtered;
+        return ensureDefaultBossesPresent(Array.isArray(raw) ? raw : defaultBosses);
       } catch (_) {
-        return defaultBosses.map(normalizeBoss);
+        return ensureDefaultBossesPresent(defaultBosses);
       }
     }
 
@@ -577,27 +608,67 @@
 
     function mergeSheetBosses(incomingList, existingList) {
       const existingByName = new Map(existingList.map(b => [normalizeBossName(b.name), b]));
-      const seen = new Set();
+      const combined = [];
 
-      const merged = incomingList
-        .filter(raw => !isExcludedBoss(raw?.name))
-        .map((raw, idx) => {
-          const norm = normalizeBoss(raw, idx);
-          const prev = existingByName.get(norm.name);
-          seen.add(norm.name);
-          return {
-            ...norm,
-            id: prev?.id ?? norm.id,
-            lastDie: norm.lastDie ?? prev?.lastDie ?? null
-          };
+      incomingList.forEach((raw, idx) => {
+        const norm = normalizeBoss(raw, idx);
+        if (!norm.name || isExcludedBoss(norm.name)) return;
+        const prev = existingByName.get(norm.name);
+        combined.push({
+          ...norm,
+          id: prev?.id ?? norm.id,
+          lastDie: norm.lastDie ?? prev?.lastDie ?? null
         });
-
-      existingList.forEach(prev => {
-        const key = normalizeBossName(prev.name);
-        if (!isExcludedBoss(key) && !seen.has(key)) merged.push(normalizeBoss(prev));
       });
 
-      return merged;
+      return ensureDefaultBossesPresent(
+        combined.concat(existingList.filter(prev => !combined.some(c => c.name === normalizeBossName(prev.name))))
+      );
+    }
+
+    async function handleExcelImport(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      try {
+        if (typeof XLSX === "undefined") {
+          showToast("Chưa tải được thư viện SheetJS (XLSX).");
+          return;
+        }
+
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: "array", cellDates: true });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
+
+        if (!rows.length) {
+          showToast("File Excel không có dữ liệu.");
+          return;
+        }
+
+        const mapped = rows
+          .map((r, idx) => {
+            const name = r.name ?? r.Name ?? r.BOSS ?? r.Boss ?? r["Tên Boss"] ?? r["BOSS"] ?? "";
+            const cooldown =
+              r.cooldownHours ?? r.cooldown ?? r.ChuKy ?? r["Chu kỳ"] ?? r["Chu kỳ (h)"] ?? 0;
+            const lastDie = parseExcelDate(
+              r.lastDie ?? r.last_die ?? r.Die ?? r["Die gần nhất"] ?? r["Giờ Die"] ?? null
+            );
+            return { id: idx + 1, name, cooldownHours: cooldown, lastDie };
+          })
+          .filter(item => normalizeBossName(item.name));
+
+        bosses = mergeSheetBosses(mapped, bosses);
+        saveBosses();
+        hasInitializedSpawnState = false;
+        render();
+        showToast(`Đã nhập ${mapped.length} dòng từ ${file.name}!`);
+      } catch (err) {
+        console.error("Lỗi đọc Excel:", err);
+        showToast(`Lỗi đọc Excel: ${err.message}`);
+      } finally {
+        event.target.value = "";
+      }
     }
 
     async function fetchFromSheet() {
@@ -608,12 +679,13 @@
       try {
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          bosses = mergeSheetBosses(data, bosses);
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
+        if (list.length > 0) {
+          bosses = mergeSheetBosses(list, bosses);
           saveBosses();
           hasInitializedSpawnState = false;
           render();
-          showToast("Đã đồng bộ & chuẩn hóa dữ liệu từ Google Sheet!");
+          showToast(`Đã đồng bộ ${bosses.length} boss từ Google Sheet!`);
         }
       } catch (err) {
         console.error("Lỗi tải Sheet:", err);
