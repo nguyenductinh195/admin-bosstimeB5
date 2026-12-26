@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Boss Timer Admin - List</title>
+  <title>Boss Timer Admin - Login</title>
   <style>
     :root {
       --bg: #0f1117;
@@ -21,7 +21,38 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; }
 
-    .container { max-width: 1200px; margin: 0 auto; }
+    /* Gate toàn trang: chưa đúng key thì không thấy & không chạy app */
+    .auth-gate {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 999;
+    }
+    .auth-gate.hidden { display: none; }
+
+    .auth-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .auth-card h1 { font-size: 1.35rem; font-weight: 700; }
+    .auth-card p { color: var(--muted); font-size: 0.86rem; line-height: 1.45; margin-top: 4px; }
+    .auth-card input[type="password"] { text-align: center; width: 100%; }
+
+    .container { max-width: 1200px; margin: 0 auto; display: none; }
+    .container.unlocked { display: block; }
 
     header {
       display: flex;
@@ -44,7 +75,7 @@
       align-items: center;
     }
 
-    input[type="text"], input[type="datetime-local"], input[type="number"] {
+    input[type="text"], input[type="password"], input[type="datetime-local"], input[type="number"] {
       background: #12151d;
       border: 1px solid var(--border);
       color: var(--text);
@@ -71,7 +102,10 @@
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-warning { background: var(--warning); color: #111; }
     .btn-success { background: var(--success); color: #111; }
+    .btn-danger { background: var(--danger); color: #fff; }
     .btn-ghost { background: #262b3b; color: var(--text); border: 1px solid var(--border); }
+
+    .error-text { color: var(--danger); font-size: 0.84rem; min-height: 18px; }
 
     .list-wrap {
       background: var(--card);
@@ -171,6 +205,25 @@
   </style>
 </head>
 <body>
+  <div class="auth-gate" id="authGate">
+    <form class="auth-card" onsubmit="submitLogin(event)">
+      <div>
+        <h1>Boss Timer Admin</h1>
+        <p>Nhập đúng mã đăng nhập để truy cập trang.</p>
+      </div>
+      <input
+        type="password"
+        id="loginKeyInput"
+        aria-label="Key"
+        placeholder="Nhập key..."
+        autocomplete="current-password"
+        required
+      />
+      <div class="error-text" id="loginError"></div>
+      <button type="submit" class="btn-success">Xác nhận</button>
+    </form>
+  </div>
+
   <div class="container" id="appContainer">
     <header>
       <div>
@@ -235,6 +288,9 @@
 
   <script>
     const STORAGE_KEY = "boss_timer_admin_v9";
+    const AUTH_SESSION_KEY = "boss_timer_auth_v1";
+    // Sửa key trực tiếp tại đây
+    const ADMIN_LOGIN_KEY = "041295";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
     const COOLDOWN_MODE = "missing_or_zero";
@@ -294,9 +350,63 @@
       "THE QUEEN'S ( KHE NỨT )": "THE QUEEN'S ( KHE NỨT )"
     };
 
-    let bosses = loadBosses();
+    let bosses = [];
     let hasSyncedSheet = false;
     let selectedBossId = null;
+    let appStarted = false;
+
+    function isAuthenticated() {
+      return sessionStorage.getItem(AUTH_SESSION_KEY) === "1";
+    }
+
+    function applyAuthState() {
+      const authed = isAuthenticated();
+      const gate = document.getElementById("authGate");
+      const container = document.getElementById("appContainer");
+      const input = document.getElementById("loginKeyInput");
+
+      if (gate) gate.classList.toggle("hidden", authed);
+      if (container) container.classList.toggle("unlocked", authed);
+
+      if (authed) {
+        startAppOnce();
+        render();
+      } else if (input) {
+        setTimeout(() => input.focus(), 30);
+      }
+    }
+
+    function submitLogin(event) {
+      event.preventDefault();
+      const input = document.getElementById("loginKeyInput");
+      const err = document.getElementById("loginError");
+      const rawKey = (input?.value || "").trim();
+
+      if (rawKey !== ADMIN_LOGIN_KEY) {
+        if (err) err.textContent = "Mã đăng nhập không đúng.";
+        if (input) {
+          input.select();
+          input.focus();
+        }
+        return;
+      }
+
+      if (err) err.textContent = "";
+      if (input) input.value = "";
+      sessionStorage.setItem(AUTH_SESSION_KEY, "1");
+      applyAuthState();
+    }
+
+    function startAppOnce() {
+      if (appStarted) return;
+      appStarted = true;
+      bosses = loadBosses();
+      render();
+      fetchFromSheet();
+      setInterval(() => {
+        if (isAuthenticated()) render();
+      }, 1000);
+    }
 
     function normalizeBossName(name) {
       const collapsed = String(name || "")
@@ -482,6 +592,7 @@
     }
 
     async function fetchFromSheet() {
+      if (!isAuthenticated()) return;
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
@@ -499,6 +610,7 @@
     }
 
     async function syncBossToSheet(boss) {
+      if (!isAuthenticated()) return;
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
         await fetch(SHEET_API_URL, {
@@ -539,6 +651,7 @@
     }
 
     function handleNotSpawn(id) {
+      if (!isAuthenticated()) return;
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
 
@@ -556,6 +669,7 @@
     }
 
     function openDieModal(id) {
+      if (!isAuthenticated()) return;
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
       selectedBossId = id;
@@ -570,6 +684,7 @@
     }
 
     function saveDieTime() {
+      if (!isAuthenticated()) return;
       const val = document.getElementById("dieDateTime").value;
       if (!val) return;
       const boss = bosses.find(b => b.id === selectedBossId);
@@ -584,6 +699,7 @@
     }
 
     function openAddModal() {
+      if (!isAuthenticated()) return;
       document.getElementById("newBossName").value = "";
       document.getElementById("newBossCooldown").value = "8";
       document.getElementById("addModal").classList.add("open");
@@ -594,6 +710,7 @@
     }
 
     function addBoss() {
+      if (!isAuthenticated()) return;
       const name = normalizeBossName(document.getElementById("newBossName").value);
       const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
       if (!name || cooldownHours <= 0) return;
@@ -608,6 +725,7 @@
     }
 
     function render() {
+      if (!isAuthenticated()) return;
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       const now = Date.now();
       const tbody = document.getElementById("bossListBody");
@@ -662,9 +780,7 @@
     }
 
     document.getElementById("searchInput").addEventListener("input", render);
-    render();
-    fetchFromSheet();
-    setInterval(render, 1000);
+    applyAuthState();
   </script>
 </body>
 </html>
