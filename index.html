@@ -175,7 +175,7 @@
     <header>
       <div>
         <h1>Boss Timer Admin</h1>
-        <p>Danh sách theo thứ tự spawn • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet &amp; Excel</p>
+        <p>Danh sách theo thứ tự spawn • Tự động tính khi NOT SPAWN • Đồng bộ Google Sheet</p>
       </div>
       <div class="toolbar">
         <input type="text" id="searchInput" placeholder="Tìm tên boss..." />
@@ -234,25 +234,15 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "boss_timer_admin_v7";
+    const STORAGE_KEY = "boss_timer_admin_v8";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
+    // Chỉ đè chu kỳ khi Sheet thiếu/<=0, trừ các boss bắt buộc trong FORCE_OVERRIDE_NAMES
     const COOLDOWN_MODE = "missing_or_zero";
     const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "HARP", "THANATOS", "OLKUTH", "ORFEN", "DRAGON BEAST"]);
 
-    const EXCLUDED_BOSS_NAMES = new Set([
-      "MALRUK",
-      "TOI",
-      "CLAN CATA",
-      "BOSS HARNACH",
-      "D B INVASION",
-      "ORFEN INVASION",
-      "VEORA WIND",
-      "ISLE OF AWAKENING",
-      "RIFT (KHE NỨT)",
-      "BOSS CLAN",
-      "THE QUEEN'S ( KHE NỨT )"
-    ]);
+    // Đã bỏ lọc ẩn: giữ toàn bộ boss từ Google Sheet
+    const EXCLUDED_BOSS_NAMES = new Set();
 
     const BOSS_COOLDOWN_TABLE = {
       "LAHA": 33,
@@ -300,7 +290,7 @@
       "CHERTUBA": 3,
       "BASILA": 2.5,
       "FELIS": 2,
-      "PHOENIX": 0
+      "PHOENIX": 24
     };
 
     const BOSS_NAME_ALIASES = {
@@ -326,8 +316,8 @@
       return BOSS_NAME_ALIASES[collapsed] || collapsed;
     }
 
-    function isExcludedBoss(name) {
-      return EXCLUDED_BOSS_NAMES.has(normalizeBossName(name));
+    function isExcludedBoss(_name) {
+      return false;
     }
 
     function parseCooldownHours(val) {
@@ -436,7 +426,7 @@
       const byName = new Map();
       list.forEach((b, idx) => {
         const norm = normalizeBoss(b, idx);
-        if (!norm.name || isExcludedBoss(norm.name)) return;
+        if (!norm.name) return;
         const prev = byName.get(norm.name);
         if (!prev) {
           byName.set(norm.name, norm);
@@ -450,7 +440,7 @@
       });
 
       defaultBosses.forEach(def => {
-        if (!byName.has(def.name) && !isExcludedBoss(def.name)) {
+        if (!byName.has(def.name)) {
           byName.set(def.name, { ...def });
         }
       });
@@ -507,7 +497,7 @@
 
       incomingList.forEach((raw, idx) => {
         const norm = normalizeBoss(raw, idx);
-        if (!norm.name || isExcludedBoss(norm.name)) return;
+        if (!norm.name) return;
         const prev = existingByName.get(norm.name);
         combined.push({
           ...norm,
@@ -636,7 +626,6 @@
       const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
       if (!name || cooldownHours <= 0) return;
 
-      EXCLUDED_BOSS_NAMES.delete(name);
       BOSS_COOLDOWN_TABLE[name] = cooldownHours;
       bosses.push({ id: Date.now(), name, cooldownHours, lastDie: null });
       saveBosses();
@@ -650,7 +639,6 @@
       const tbody = document.getElementById("bossListBody");
 
       const filtered = bosses
-        .filter(b => !isExcludedBoss(b.name))
         .filter(b => normalizeBossName(b.name).toLowerCase().includes(query))
         .sort((a, b) => {
           const nextA = getNextSpawn(a);
