@@ -237,11 +237,9 @@
     const STORAGE_KEY = "boss_timer_admin_v8";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
-    // Chỉ đè chu kỳ khi Sheet thiếu/<=0, trừ các boss bắt buộc trong FORCE_OVERRIDE_NAMES
     const COOLDOWN_MODE = "missing_or_zero";
     const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "HARP", "THANATOS", "OLKUTH", "ORFEN", "DRAGON BEAST"]);
 
-    // Đã bỏ lọc ẩn: giữ toàn bộ boss từ Google Sheet
     const EXCLUDED_BOSS_NAMES = new Set();
 
     const BOSS_COOLDOWN_TABLE = {
@@ -512,7 +510,7 @@
     }
 
     async function fetchFromSheet() {
-      if (!SHEET_API_URL || SHEET_API_URL.includes(https://docs.google.com/spreadsheets/d/1pU50dNySYjtI2jMCjIZf57PrR-aCWY-ToDfe6b9V3Ls/edit?gid=0#gid=0)) return;
+      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
         const res = await fetch(SHEET_API_URL, { cache: "no-store" });
         const data = await res.json();
@@ -528,7 +526,7 @@
     }
 
     async function syncBossToSheet(boss) {
-      if (!SHEET_API_URL || SHEET_API_URL.includes(https://docs.google.com/spreadsheets/d/1pU50dNySYjtI2jMCjIZf57PrR-aCWY-ToDfe6b9V3Ls/edit?gid=0#gid=0)) return;
+      if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
       try {
         await fetch(SHEET_API_URL, {
           method: "POST",
