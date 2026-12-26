@@ -90,7 +90,6 @@
     .spawn-alert-bar.show { display: flex; }
     .spawn-alert-bar strong { color: var(--success); }
 
-    /* List / Table Layout */
     .list-wrap {
       background: var(--card);
       border: 1px solid var(--border);
@@ -160,7 +159,6 @@
       justify-content: flex-end;
     }
 
-    /* Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -242,7 +240,6 @@
     </div>
   </div>
 
-  <!-- Modal nhập ngày giờ boss die -->
   <div class="modal-backdrop" id="dieModal">
     <div class="modal">
       <h2 id="dieModalTitle">Cập nhật giờ Boss Die</h2>
@@ -257,7 +254,6 @@
     </div>
   </div>
 
-  <!-- Modal thêm boss mới -->
   <div class="modal-backdrop" id="addModal">
     <div class="modal">
       <h2>Thêm Boss Mới</h2>
@@ -279,72 +275,75 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const STORAGE_KEY = "boss_timer_admin_v1";
+    const STORAGE_KEY = "boss_timer_admin_v2";
     const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzZHfJhabPkq7JNO0LZSg37NSC4a2dYv3bC_PXvTgeb8Ggo43VJHspuQ-7wfJKxZ0uW9Q/exec";
 
     const COOLDOWN_MODE = "always";
-    const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "MALRUK"]);
+    const FORCE_OVERRIDE_NAMES = new Set(["LAHA", "MALRUK", "HARP", "THANATOS", "OLKUTH", "ORFEN", "DRAGON BEAST"]);
 
+    // Danh sách boss loại bỏ khỏi list
+    const EXCLUDED_BOSS_NAMES = new Set([
+      "PHOENIX",
+      "TOI",
+      "CLAN CATA",
+      "BOSS HARNACH",
+      "D B INVASION",
+      "ORFEN INVASION",
+      "VEORA WIND",
+      "ISLE OF AWAKENING",
+      "RIFT (KHE NỨT)",
+      "BOSS CLAN",
+      "THE QUEEN'S ( KHE NỨT )"
+    ]);
+
+    // Bảng chu kỳ chuẩn (đơn vị: giờ)
     const BOSS_COOLDOWN_TABLE = {
       "LAHA": 33,
-      "KELSUS": 6,
-      "FELIS": 2,
+      "HARP": 24,
+      "THANATOS": 24,
+      "OLKUTH": 24,
+      "ORFEN": 24,
+      "DRAGON BEAST": 12,
       "SAVAN": 12,
-      "HYSILOME": 6,
-      "FLINT": 8,
-      "RANDOR": 8,
-      "GAHARETH": 6,
-      "SARKA": 7,
-      "TALAKIN": 7,
-      "MEDUSA": 7,
-      "BEHEMOTH": 6,
-      "TIMITRIS": 5,
-      "ENKURA": 3.5,
-      "PAN NAROD": 3,
-      "CHERTUBA": 3,
-      "PAN DRA'EED": 8,
-      "TEMPEST": 3.5,
-      "QUEEN ANT": 6,
-      "BREKA": 4,
-      "MATURA": 4,
-      "STONEGEIST": 4,
-      "LEPIRO": 5,
-      "BASILA": 2.5,
-      "COROON": 10,
-      "TALKIN": 5,
       "CABRIO": 12,
       "BLACK LILY": 12,
       "MIRROR": 12,
+      "ANDRAS": 12,
+      "SAMUEL": 12,
+      "CORE 7": 12,
+      "COROON": 10,
+      "FLINT": 8,
+      "RANDOR": 8,
+      "PAN DRA'EED": 8,
       "MUTATED CRUMA": 8,
       "BALBO": 8,
-      "ANDRAS": 12,
-      "TROMBA": 4.5,
-      "SAMUEL": 12,
       "GLAKI": 8,
       "TIMINIEL": 8,
       "KATAN": 8,
-      "SELU": 7.5,
       "CONTAMINATED CRUMA": 8,
-      "CORE 7": 12,
-      "DRAGON BEAST": 12,
+      "SELU": 7.5,
+      "SARKA": 7,
+      "TALAKIN": 7,
+      "MEDUSA": 7,
       "MALRUK": 7,
-
-      // Nhóm đang 0h trên Sheet - điền số giờ thực tế nếu muốn tự đếm ngược
-      "PHOENIX": 0,
-      "TOI": 0,
-      "CLAN CATA": 0,
-      "BOSS HARNACH": 0,
-      "D B INVASION": 0,
-      "ORFEN INVASION": 0,
-      "VEORA WIND": 0,
-      "ISLE OF AWAKENING": 0,
-      "RIFT (KHE NỨT)": 0,
-      "BOSS CLAN": 0,
-      "THE QUEEN'S ( KHE NỨT )": 0,
-      "HARP": 0,
-      "THANATOS": 0,
-      "OLKUTH": 0,
-      "ORFEN": 0
+      "KELSUS": 6,
+      "HYSILOME": 6,
+      "GAHARETH": 6,
+      "BEHEMOTH": 6,
+      "QUEEN ANT": 6,
+      "TIMITRIS": 5,
+      "LEPIRO": 5,
+      "TALKIN": 5,
+      "TROMBA": 4.5,
+      "BREKA": 4,
+      "MATURA": 4,
+      "STONEGEIST": 4,
+      "ENKURA": 3.5,
+      "TEMPEST": 3.5,
+      "PAN NAROD": 3,
+      "CHERTUBA": 3,
+      "BASILA": 2.5,
+      "FELIS": 2
     };
 
     const BOSS_NAME_ALIASES = {
@@ -372,6 +371,10 @@
         .trim()
         .toUpperCase();
       return BOSS_NAME_ALIASES[collapsed] || collapsed;
+    }
+
+    function isExcludedBoss(name) {
+      return EXCLUDED_BOSS_NAMES.has(normalizeBossName(name));
     }
 
     function parseCooldownHours(val) {
@@ -478,7 +481,15 @@
       try {
         const saved = localStorage.getItem(STORAGE_KEY);
         const raw = saved ? JSON.parse(saved) : defaultBosses;
-        return Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses.map(normalizeBoss);
+        const list = Array.isArray(raw) ? raw.map(normalizeBoss) : defaultBosses.map(normalizeBoss);
+        const filtered = list.filter(b => !isExcludedBoss(b.name));
+
+        // Đảm bảo mọi boss trong BOSS_COOLDOWN_TABLE đều có mặt
+        const existingKeys = new Set(filtered.map(b => normalizeBossName(b.name)));
+        defaultBosses.forEach(def => {
+          if (!existingKeys.has(def.name)) filtered.push({ ...def });
+        });
+        return filtered;
       } catch (_) {
         return defaultBosses.map(normalizeBoss);
       }
@@ -568,20 +579,22 @@
       const existingByName = new Map(existingList.map(b => [normalizeBossName(b.name), b]));
       const seen = new Set();
 
-      const merged = incomingList.map((raw, idx) => {
-        const norm = normalizeBoss(raw, idx);
-        const prev = existingByName.get(norm.name);
-        seen.add(norm.name);
-        return {
-          ...norm,
-          id: prev?.id ?? norm.id,
-          lastDie: norm.lastDie ?? prev?.lastDie ?? null
-        };
-      });
+      const merged = incomingList
+        .filter(raw => !isExcludedBoss(raw?.name))
+        .map((raw, idx) => {
+          const norm = normalizeBoss(raw, idx);
+          const prev = existingByName.get(norm.name);
+          seen.add(norm.name);
+          return {
+            ...norm,
+            id: prev?.id ?? norm.id,
+            lastDie: norm.lastDie ?? prev?.lastDie ?? null
+          };
+        });
 
       existingList.forEach(prev => {
         const key = normalizeBossName(prev.name);
-        if (!seen.has(key)) merged.push(normalizeBoss(prev));
+        if (!isExcludedBoss(key) && !seen.has(key)) merged.push(normalizeBoss(prev));
       });
 
       return merged;
@@ -627,6 +640,27 @@
       }
     }
 
+    function getLatestDieByCycle(lastDie, cooldownHours, now = Date.now()) {
+      const cd = Number(cooldownHours);
+      if (!lastDie || !Number.isFinite(cd) || cd <= 0) return lastDie;
+
+      const stepMs = cd * 3600000;
+      let nextDie = lastDie;
+
+      if (nextDie > now) {
+        const backSteps = Math.ceil((nextDie - now) / stepMs);
+        return nextDie - backSteps * stepMs;
+      }
+
+      const nextSpawn = nextDie + stepMs;
+      if (nextSpawn <= now) {
+        const steps = Math.floor((now - nextDie) / stepMs);
+        return nextDie + steps * stepMs;
+      }
+
+      return nextDie + stepMs;
+    }
+
     function handleNotSpawn(id) {
       const boss = bosses.find(b => b.id === id);
       if (!boss) return;
@@ -638,11 +672,17 @@
         return;
       }
 
+      const prevDie = boss.lastDie;
+      const latestDie = getLatestDieByCycle(prevDie, cd, Date.now());
+
       boss.cooldownHours = cd;
-      boss.lastDie = boss.lastDie + cd * 3600 * 1000;
+      boss.lastDie = latestDie;
       saveBosses();
       render();
       syncBossToSheet(boss);
+
+      const diffHours = ((latestDie - prevDie) / 3600000).toFixed(1);
+      showToast(`${boss.name}: Die gần nhất ${formatDateTime(latestDie)} (+${diffHours}h)`);
     }
 
     function openDieModal(id) {
@@ -688,6 +728,7 @@
       const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
       if (!name || cooldownHours <= 0) return;
 
+      EXCLUDED_BOSS_NAMES.delete(name);
       BOSS_COOLDOWN_TABLE[name] = cooldownHours;
       bosses.push({ id: Date.now(), name, cooldownHours, lastDie: null });
       saveBosses();
@@ -731,6 +772,7 @@
       }
 
       const filtered = bosses
+        .filter(b => !isExcludedBoss(b.name))
         .filter(b => normalizeBossName(b.name).toLowerCase().includes(query))
         .sort((a, b) => {
           const nextA = getNextSpawn(a);
