@@ -674,7 +674,8 @@
       if (!boss) return;
       selectedBossId = id;
       document.getElementById("dieModalTitle").textContent = `Nhập giờ Die: ${boss.name}`;
-      document.getElementById("dieDateTime").value = toInputValue(boss.lastDie || Date.now());
+      // Luôn đặt mặc định là ngày giờ hiện tại để tiện bấm hơn
+      document.getElementById("dieDateTime").value = toInputValue(Date.now());
       document.getElementById("dieModal").classList.add("open");
     }
 
@@ -690,8 +691,23 @@
       const boss = bosses.find(b => b.id === selectedBossId);
       if (!boss) return;
 
-      boss.lastDie = new Date(val).getTime();
-      boss.cooldownHours = getEffectiveCooldown(boss);
+      const enteredDie = new Date(val).getTime();
+      if (!Number.isFinite(enteredDie)) return;
+
+      const cd = getEffectiveCooldown(boss);
+      const now = Date.now();
+      let finalDie = enteredDie;
+
+      // Nếu giờ die nhập vào đã qua mốc spawn tiếp theo -> tự động cộng chu kỳ giống NOT SPAWN
+      if (cd > 0) {
+        const stepMs = cd * 3600000;
+        if (enteredDie + stepMs <= now) {
+          finalDie = getLatestDieByCycle(enteredDie, cd, now);
+        }
+      }
+
+      boss.lastDie = finalDie;
+      boss.cooldownHours = cd;
       saveBosses();
       render();
       closeDieModal();
