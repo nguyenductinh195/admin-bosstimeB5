@@ -107,6 +107,27 @@
 
     .error-text { color: var(--danger); font-size: 0.84rem; min-height: 18px; }
 
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
     .list-wrap {
       background: var(--card);
       border: 1px solid var(--border);
@@ -164,6 +185,19 @@
       border-radius: 999px;
       background: #262b3b;
       color: var(--muted);
+    }
+
+    .badge-inva {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 6px;
+      margin-left: 6px;
+      border-radius: 4px;
+      background: rgba(239, 68, 68, 0.18);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      vertical-align: middle;
     }
 
     .muted-val { color: var(--muted); }
@@ -237,6 +271,11 @@
       </div>
     </header>
 
+    <div class="tabs">
+      <button class="tab-btn active" id="tabMain" onclick="switchTab('bosstimer')">Boss Thường</button>
+      <button class="tab-btn" id="tabInva" onclick="switchTab('inva')">Boss INVA</button>
+    </div>
+
     <div class="list-wrap">
       <table class="boss-list">
         <thead>
@@ -270,7 +309,7 @@
 
   <div class="modal-backdrop" id="addModal">
     <div class="modal">
-      <h2>Thêm Boss Mới</h2>
+      <h2 id="addModalTitle">Thêm Boss Mới</h2>
       <div class="field">
         <label>Tên Boss:</label>
         <input type="text" id="newBossName" placeholder="VD: ORFEN" />
@@ -287,7 +326,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "boss_timer_admin_v9";
+    const STORAGE_KEY = "boss_timer_admin_v10";
     const AUTH_SESSION_KEY = "boss_timer_auth_v1";
     // Sửa key trực tiếp tại đây
     const ADMIN_LOGIN_KEY = "041295";
@@ -351,6 +390,7 @@
     };
 
     let bosses = [];
+    let activeTab = "bosstimer"; // "bosstimer" | "inva"
     let hasSyncedSheet = false;
     let selectedBossId = null;
     let appStarted = false;
@@ -408,12 +448,27 @@
       }, 1000);
     }
 
+    function switchTab(tab) {
+      activeTab = tab === "inva" ? "inva" : "bosstimer";
+      document.getElementById("tabMain").classList.toggle("active", activeTab === "bosstimer");
+      document.getElementById("tabInva").classList.toggle("active", activeTab === "inva");
+      render();
+    }
+
     function normalizeBossName(name) {
       const collapsed = String(name || "")
         .replace(/\s+/g, " ")
         .trim()
         .toUpperCase();
       return BOSS_NAME_ALIASES[collapsed] || collapsed;
+    }
+
+    function normalizeSheet(val) {
+      return String(val || "").trim().toLowerCase() === "inva" ? "inva" : "bosstimer";
+    }
+
+    function getBossKey(b) {
+      return `${normalizeSheet(b.sheet)}::${normalizeBossName(b.name)}`;
     }
 
     function parseCooldownHours(val) {
@@ -510,11 +565,16 @@
       const name = normalizeBossName(b.name);
       const rawCd = pickRawCooldown(b);
       const cooldownHours = resolveStandardCooldown(name, rawCd);
+      const isInva = normalizeSheet(b.sheet) === "inva" || String(b.tag || "").toUpperCase() === "INVA";
+      const sheet = isInva ? "inva" : "bosstimer";
+
       return {
-        id: b.id ?? idx + 1,
+        id: String(b.id ?? `${sheet}_${idx + 1}`),
         name,
         cooldownHours,
         lastDie: parseTimestamp(pickLastDie(b)),
+        sheet,
+        tag: isInva ? "INVA" : "",
         localOnly: Boolean(b.localOnly)
       };
     }
@@ -563,16 +623,17 @@
     }
 
     function syncBossesFromSheet(incomingList, existingList) {
-      const existingByName = new Map(existingList.map(b => [normalizeBossName(b.name), b]));
-      const sheetNames = new Set();
+      const existingByKey = new Map(existingList.map(b => [getBossKey(b), b]));
+      const sheetKeys = new Set();
       const result = [];
 
       incomingList.forEach((raw, idx) => {
         const norm = normalizeBoss(raw, idx);
-        if (!norm.name || sheetNames.has(norm.name)) return;
-        sheetNames.add(norm.name);
+        const key = getBossKey(norm);
+        if (!norm.name || sheetKeys.has(key)) return;
+        sheetKeys.add(key);
 
-        const prev = existingByName.get(norm.name);
+        const prev = existingByKey.get(key);
         result.push({
           ...norm,
           id: prev?.id ?? norm.id,
@@ -582,8 +643,8 @@
       });
 
       existingList.forEach(prev => {
-        const key = normalizeBossName(prev.name);
-        if (prev.localOnly && key && !sheetNames.has(key)) {
+        const key = getBossKey(prev);
+        if (prev.localOnly && prev.name && !sheetKeys.has(key)) {
           result.push(prev);
         }
       });
@@ -612,6 +673,8 @@
     async function syncBossToSheet(boss) {
       if (!isAuthenticated()) return;
       if (!SHEET_API_URL || SHEET_API_URL.includes("DAN_URL_WEB_APP")) return;
+      const sheet = normalizeSheet(boss.sheet);
+      const tag = sheet === "inva" ? "INVA" : "";
       try {
         await fetch(SHEET_API_URL, {
           method: "POST",
@@ -621,7 +684,9 @@
             name: boss.name,
             normalizedName: normalizeBossName(boss.name),
             lastDie: boss.lastDie,
-            cooldownHours: getEffectiveCooldown(boss)
+            cooldownHours: getEffectiveCooldown(boss),
+            sheet,
+            tag
           })
         });
       } catch (err) {
@@ -652,7 +717,7 @@
 
     function handleNotSpawn(id) {
       if (!isAuthenticated()) return;
-      const boss = bosses.find(b => b.id === id);
+      const boss = bosses.find(b => String(b.id) === String(id));
       if (!boss) return;
 
       const cd = getEffectiveCooldown(boss);
@@ -670,11 +735,11 @@
 
     function openDieModal(id) {
       if (!isAuthenticated()) return;
-      const boss = bosses.find(b => b.id === id);
+      const boss = bosses.find(b => String(b.id) === String(id));
       if (!boss) return;
-      selectedBossId = id;
-      document.getElementById("dieModalTitle").textContent = `Nhập giờ Die: ${boss.name}`;
-      // Luôn đặt mặc định là ngày giờ hiện tại để tiện bấm hơn
+      selectedBossId = boss.id;
+      const tagLabel = boss.tag === "INVA" ? " [INVA]" : "";
+      document.getElementById("dieModalTitle").textContent = `Nhập giờ Die: ${boss.name}${tagLabel}`;
       document.getElementById("dieDateTime").value = toInputValue(Date.now());
       document.getElementById("dieModal").classList.add("open");
     }
@@ -688,7 +753,7 @@
       if (!isAuthenticated()) return;
       const val = document.getElementById("dieDateTime").value;
       if (!val) return;
-      const boss = bosses.find(b => b.id === selectedBossId);
+      const boss = bosses.find(b => String(b.id) === String(selectedBossId));
       if (!boss) return;
 
       const enteredDie = new Date(val).getTime();
@@ -698,7 +763,6 @@
       const now = Date.now();
       let finalDie = enteredDie;
 
-      // Nếu giờ die nhập vào đã qua mốc spawn tiếp theo -> tự động cộng chu kỳ giống NOT SPAWN
       if (cd > 0) {
         const stepMs = cd * 3600000;
         if (enteredDie + stepMs <= now) {
@@ -716,6 +780,8 @@
 
     function openAddModal() {
       if (!isAuthenticated()) return;
+      document.getElementById("addModalTitle").textContent =
+        activeTab === "inva" ? "Thêm Boss INVA Mới" : "Thêm Boss Thường Mới";
       document.getElementById("newBossName").value = "";
       document.getElementById("newBossCooldown").value = "8";
       document.getElementById("addModal").classList.add("open");
@@ -731,8 +797,21 @@
       const cooldownHours = parseCooldownHours(document.getElementById("newBossCooldown").value);
       if (!name || cooldownHours <= 0) return;
 
-      BOSS_COOLDOWN_TABLE[name] = cooldownHours;
-      const newBoss = { id: Date.now(), name, cooldownHours, lastDie: null, localOnly: true };
+      const isInva = activeTab === "inva";
+      const sheet = isInva ? "inva" : "bosstimer";
+      if (!isInva) {
+        BOSS_COOLDOWN_TABLE[name] = cooldownHours;
+      }
+
+      const newBoss = {
+        id: `${sheet}_${Date.now()}`,
+        name,
+        cooldownHours,
+        lastDie: null,
+        sheet,
+        tag: isInva ? "INVA" : "",
+        localOnly: true
+      };
       bosses.push(newBoss);
       saveBosses();
       render();
@@ -752,7 +831,11 @@
       }
 
       const filtered = bosses
-        .filter(b => normalizeBossName(b.name).toLowerCase().includes(query))
+        .filter(b => {
+          const matchTab = normalizeSheet(b.sheet) === activeTab;
+          const matchQuery = normalizeBossName(b.name).toLowerCase().includes(query);
+          return matchTab && matchQuery;
+        })
         .sort((a, b) => {
           const nextA = getNextSpawn(a);
           const nextB = getNextSpawn(b);
@@ -767,15 +850,24 @@
           return nextA - nextB;
         });
 
+      if (!filtered.length) {
+        const emptyText = activeTab === "inva"
+          ? "Chưa có boss nào trong sheet inva."
+          : "Không tìm thấy boss phù hợp.";
+        tbody.innerHTML = `<tr><td colspan="6" class="muted-val">${emptyText}</td></tr>`;
+        return;
+      }
+
       tbody.innerHTML = filtered.map(b => {
         const nextSpawn = getNextSpawn(b);
         const remain = nextSpawn !== null ? nextSpawn - now : null;
         const isUp = remain !== null && remain <= 0;
         const displayName = normalizeBossName(b.name);
+        const invaBadge = b.tag === "INVA" ? `<span class="badge-inva">INVA</span>` : "";
 
         return `
           <tr class="${isUp ? "is-up" : ""}">
-            <td><span class="boss-name">${displayName}</span></td>
+            <td><span class="boss-name">${displayName}</span>${invaBadge}</td>
             <td><span class="badge">${formatCooldownLabel(b)}</span></td>
             <td class="${nextSpawn ? "" : "muted-val"}">${formatDateTime(nextSpawn)}</td>
             <td class="${b.lastDie ? "" : "muted-val"}">${formatDateTime(b.lastDie)}</td>
@@ -786,8 +878,8 @@
             </td>
             <td>
               <div class="row-actions">
-                <button class="btn-warning" onclick="handleNotSpawn(${b.id})">NOT SPAWN</button>
-                <button class="btn-primary" onclick="openDieModal(${b.id})">Nhập giờ Die</button>
+                <button class="btn-warning" onclick="handleNotSpawn('${b.id}')">NOT SPAWN</button>
+                <button class="btn-primary" onclick="openDieModal('${b.id}')">Nhập giờ Die</button>
               </div>
             </td>
           </tr>
