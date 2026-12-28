@@ -326,7 +326,7 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "boss_timer_admin_v10";
+    const STORAGE_KEY = "boss_timer_admin_v11";
     const AUTH_SESSION_KEY = "boss_timer_auth_v1";
     // Sửa key trực tiếp tại đây
     const ADMIN_LOGIN_KEY = "041295";
@@ -622,7 +622,7 @@
       return `${pad(h)}:${pad(m)}:${pad(s)}`;
     }
 
-    function syncBossesFromSheet(incomingList, existingList) {
+    function syncBossesFromSheet(incomingList, existingList, allowClearLastDie = false) {
       const existingByKey = new Map(existingList.map(b => [getBossKey(b), b]));
       const sheetKeys = new Set();
       const result = [];
@@ -634,10 +634,14 @@
         sheetKeys.add(key);
 
         const prev = existingByKey.get(key);
+        const resolvedLastDie = allowClearLastDie
+          ? norm.lastDie
+          : (norm.lastDie ?? prev?.lastDie ?? null);
+
         result.push({
           ...norm,
           id: prev?.id ?? norm.id,
-          lastDie: norm.lastDie ?? prev?.lastDie ?? null,
+          lastDie: resolvedLastDie,
           localOnly: false
         });
       });
@@ -660,7 +664,8 @@
         const data = await res.json();
         const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
         if (Array.isArray(list)) {
-          bosses = syncBossesFromSheet(list, bosses);
+          const allowClearLastDie = hasSyncedSheet || bosses.length > 0;
+          bosses = syncBossesFromSheet(list, bosses, allowClearLastDie);
           hasSyncedSheet = true;
           saveBosses();
           render();
